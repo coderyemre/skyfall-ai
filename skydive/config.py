@@ -1,0 +1,154 @@
+"""Persistent configuration management for Skydive."""
+
+from __future__ import annotations
+
+import json
+import os
+from enum import Enum
+from pathlib import Path
+from typing import Optional
+
+from pydantic import BaseModel, Field
+
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv()
+except ImportError:
+    pass
+
+
+class ProviderMode(str, Enum):
+    GEMINI_LIVE = "gemini_live"
+    GEMINI_VISION = "gemini_vision"
+    LOCAL_VLM = "local_vlm"
+
+
+class MouseSpeed(str, Enum):
+    SLOW = "slow"
+    NORMAL = "normal"
+    FAST = "fast"
+    INSTANT = "instant"
+
+
+class LocalTTSEngine(str, Enum):
+    PYTTSX3 = "pyttsx3"
+    PIPER = "piper"
+    DISABLED = "disabled"
+
+
+class CoordinateFormat(str, Enum):
+    AUTO = "auto"
+    NORM_1000 = "norm_1000"  # 0..1000 grid (Gemini, Qwen2.5-VL, UI-TARS)
+    NORM_1 = "norm_1"        # 0.0..1.0 normalized floats
+    IMAGE_PX = "image_px"    # Raw pixels relative to sent screenshot dimensions
+
+
+DEFAULT_CONFIG_DIR = Path.home() / ".skydive"
+DEFAULT_CONFIG_PATH = DEFAULT_CONFIG_DIR / "config.json"
+
+
+class SkydiveConfig(BaseModel):
+    """Complete runtime configuration for Skydive."""
+
+    # Active AI Backend
+    provider: ProviderMode = Field(
+        default_factory=lambda: ProviderMode(
+            os.getenv("SKYDIVE_PROVIDER", ProviderMode.GEMINI_LIVE.value)
+        )
+    )
+
+    # Gemini Settings
+    gemini_api_key: str = Field(
+        default_factory=lambda: os.getenv("GEMINI_API_KEY", "")
+    )
+    gemini_live_model: str = Field(
+        default_factory=lambda: os.getenv(
+            "SKYDIVE_GEMINI_LIVE_MODEL",
+            "gemini-2.5-flash-native-audio-preview-12-2025",
+        )
+    )
+    gemini_vision_model: str = Field(
+        default_factory=lambda: os.getenv(
+            "SKYDIVE_GEMINI_VISION_MODEL",
+            "gemini-2.5-flash",
+        )
+    )
+    gemini_voice: str = "Aoede"
+    live_screen_fps: float = 1.5
+
+    # Local Model Settings (Ollama / LM Studio / vLLM)
+    local_base_url: str = Field(
+        default_factory=lambda: os.getenv(
+            "SKYDIVE_LOCAL_BASE_URL", "http://localhost:11434/v1"
+        )
+    )
+    local_api_key: str = "ollama"
+    local_model: str = Field(
+        default_factory=lambda: os.getenv("SKYDIVE_LOCAL_MODEL", "qwen2.5vl:7b")
+    )
+    local_coordinate_format: CoordinateFormat = CoordinateFormat.AUTO
+    max_agent_steps: int = 25
+
+    # Offline Voice (Faster-Whisper STT + Local TTS)
+    offline_stt_enabled: bool = True
+    whisper_model_size: str = Field(
+        default_factory=lambda: os.getenv("SKYDIVE_WHISPER_MODEL", "small")
+    )
+    whisper_device: str = "auto"  # auto | cuda | cpu
+    language: str = Field(
+        default_factory=lambda: os.getenv("SKYDIVE_LANGUAGE", "tr")
+    )
+    vad_energy_threshold: float = 0.018
+    vad_silence_duration_sec: float = 0.85
+    local_tts_engine: LocalTTSEngine = LocalTTSEngine.PYTTSX3
+    piper_executable_path: str = ""
+    piper_model_path: str = ""
+
+    # Screen Capture Settings
+    monitor_index: int = 1  # 1 = Primary monitor in mss
+    capture_max_dimension: int = 1366
+    capture_jpeg_quality: int = 78
+    hide_hud_on_capture: bool = False
+
+    # Control, Overlay & Safety Settings
+    mouse_speed: MouseSpeed = MouseSpeed.FAST
+    annotations_enabled: bool = True
+    toggle_hotkey: str = "<ctrl>+<shift>+<space>"
+    double_esc_window_ms: int = 800
+    human_takeover_enabled: bool = True
+    takeover_distance_px: int = 42
+    auto_resume_after_takeover: bool = True
+    auto_resume_delay_sec: float = 2.5
+    confirm_destructive_actions: bool = True
+    custom_instructions: str = (
+        "Kullanıcıyla Türkçe iletişim kur. İşlemleri hızlı, kararlı ve adım adım gerçekleştir. "
+        "Önemli bir hedefe tıklamadan önce gerekirse ekran üzerinde işaretleme yap. "
+        "Dosya silme, ödeme onaylama, şifre gönderme veya sistemi kapatma gibi geri alınamaz "
+        "işlemlerde mutlaka requires_confirmation=true kullan."
+    )
+
+    @classmethod
+    def load(cls, path: Optional[Path] = None) -> "SkydiveConfig":
+        target = path or DEFAULT_CONFIG_PATH
+        data: dict = {}
+        if target.exists():
+            try:
+                data = json.loads(target.read_text(encoding="utf-8"))
+            except Exception:
+                data = {}
+        cfg = cls(**data)
+        # Allow environment variable override if key was not saved in JSON
+        env_key = os.getenv("GEMINI_API_KEY", "").strip()
+        if env_key and not cfg.gemini_api_key:
+            cfg.gemini_api_key = env_key
+        return cfg
+
+    def save(self, path: Optional[Path] = None) -> Path:
+        target = path or DEFAULT_CONFIG_PATH
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(
+            json.dumps(self.model_dump(mode="json"), indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        return target

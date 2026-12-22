@@ -1,0 +1,88 @@
+"""End-to-end X11/Xvfb integration tests for ScreenCapturer, PySide6 HUD, AnnotationOverlay, and Orchestrator."""
+
+from __future__ import annotations
+
+import sys
+
+from PySide6.QtWidgets import QApplication
+
+from skydive.config import ProviderMode, SkydiveConfig
+from skydive.core.orchestrator import SkydiveOrchestrator
+from skydive.models.actions import ActionType, AgentStatus, DesktopAction, ScreenAnnotation
+from skydive.ui.hud_window import SkydiveHUD
+from skydive.ui.settings_dialog import SettingsDialog
+from skydive.vision.screen_capture import ScreenCapturer
+
+
+def test_screen_capturer_live_frame_and_diff() -> None:
+    cap = ScreenCapturer(monitor_index=1, max_dimension=1280, jpeg_quality=75)
+    monitors = cap.list_monitors()
+    assert len(monitors) >= 1
+
+    f1 = cap.capture()
+    assert len(f1.jpeg_bytes) > 500
+    assert f1.bounds.width > 0 and f1.bounds.height > 0
+    assert f1.diff_score == 1.0
+
+    # Immediate second capture of static virtual display should have near-zero diff
+    f2 = cap.capture()
+    assert f2.diff_score < 0.05
+
+
+def test_pyside6_hud_overlay_and_confirmation_flow() -> None:
+    app = QApplication.instance() or QApplication(sys.argv)
+
+    cfg = SkydiveConfig(provider=ProviderMode.LOCAL_VLM, local_model="qwen2.5vl:7b")
+    orch = SkydiveOrchestrator(config=cfg, dry_run=True)
+    hud = SkydiveHUD(orch)
+    hud.show()
+    app.processEvents()
+
+    assert hud.isVisible()
+
+    # Test status updates & waveform rendering
+    orch.status_changed.emit(AgentStatus.LISTENING.value, "Test dinleme aktif")
+    orch.audio_level_changed.emit(0.75)
+    orch.transcript_added.emit("user", "Masaüstündeki tarayıcıyı aç")
+    orch.transcript_added.emit("assistant", "Hemen Chrome tarayıcısını açıyorum.")
+    app.processEvents()
+
+    # Test transparent click-through screen annotations (ripple, box, drag arrow)
+    hud.overlay.add_annotation(
+        ScreenAnnotation(kind="ripple", x=320, y=240, label="Chrome İkonu")
+    )
+    hud.overlay.add_annotation(
+        ScreenAnnotation(kind="box", x=500, y=300, width=180, height=64, label="Arama Kutusu")
+    )
+    hud.overlay.add_annotation(
+        ScreenAnnotation(kind="arrow", x=200, y=200, end_x=450, end_y=360, label="Dosyayı Taşı")
+    )
+    hud.overlay.repaint()
+    hud.waveform.repaint()
+    app.processEvents()
+
+    # Test destructive action inline confirmation banner
+    risky_act = DesktopAction(
+        action=ActionType.CLICK,
+        x=600,
+        y=400,
+        label="Tüm dosyaları kalıcı olarak sil",
+        requires_confirmation=True,
+    )
+    orch.confirmation_requested.emit(risky_act)
+    app.processEvents()
+    assert hud.confirm_banner.isVisible()
+
+    # Reject confirmation and verify banner collapses
+    hud._resolve_confirm(False)
+    app.processEvents()
+    assert not hud.confirm_banner.isVisible()
+
+    # Test SettingsDialog instantiation
+    dlg = SettingsDialog(cfg, orch.capturer, hud)
+    assert dlg.result_config().local_model == "qwen2.5vl:7b"
+    dlg.close()
+
+    hud.overlay.clear_all()
+    hud.close()
+    orch.shutdown()

@@ -1,0 +1,209 @@
+"""Local VLM provider supporting Ollama, LM Studio, and OpenAI-compatible Vision endpoints."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any, Awaitable, Callable
+
+import httpx
+
+from skydive.config import SkydiveConfig
+from skydive.models.actions import ActionType, DesktopAction
+from skydive.providers.action_parser import parse_vlm_response
+from skydive.providers.base import build_desktop_system_prompt
+from skydive.vision.screen_capture import CapturedFrame, ScreenCapturer
+
+
+async def discover_local_models(base_url: str, timeout: float = 3.0) -> list[str]:
+    """Auto-detect installed models from Ollama (/api/tags) or LM Studio/vLLM (/v1/models)."""
+    cleaned = base_url.strip().rstrip("/")
+    root_url = cleaned[:-3] if cleaned.endswith("/v1") else cleaned
+    discovered: list[str] = []
+
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        # 1. OpenAI-compatible /v1/models (works for Ollama >=0.1.24, LM Studio, vLLM, llama.cpp)
+        for url in (f"{root_url}/v1/models", f"{cleaned}/models"):
+            try:
+                resp = await client.get(url)
+                if resp.status_code == 200:
+                    payload = resp.json()
+                    for item in payload.get("data", []):
+                        mid = item.get("id")
+                        if mid and mid not in discovered:
+                            discovered.append(str(mid))
+            except Exception:
+                pass
+
+        # 2. Ollama native /api/tags fallback
+        try:
+            resp = await client.get(f"{root_url}/api/tags")
+            if resp.status_code == 200:
+                payload = resp.json()
+                for item in payload.get("models", []):
+                    name = item.get("name")
+                    if name and name not in discovered:
+                        discovered.append(str(name))
+        except Exception:
+            pass
+
+    return discovered
+
+
+class LocalVLMProvider:
+    """Runs desktop control loops against local vision models (Qwen-VL, UI-TARS, Gemma 3, Llama-Vision)."""
+
+    def __init__(
+        self,
+        config: SkydiveConfig,
+        capturer: ScreenCapturer,
+        on_action: Callable[[DesktopAction], Awaitable[dict[str, Any]]],
+        on_transcript: Callable[[str, str], None],
+        on_error: Callable[[str], None],
+    ) -> None:
+        self.config = config
+        self.capturer = capturer
+        self.on_action = on_action
+        self.on_transcript = on_transcript
+        self.on_error = on_error
+        self._steering_queue: asyncio.Queue[str] = asyncio.Queue()
+        self._stop_requested = False
+
+    def push_steering_text(self, text: str) -> None:
+        if text.strip():
+            self._steering_queue.put_nowait(text.strip())
+
+    def request_stop(self) -> None:
+        self._stop_requested = True
+
+    def _chat_completions_url(self) -> str:
+        base = self.config.local_base_url.strip().rstrip("/")
+        if base.endswith("/chat/completions"):
+            return base
+        if base.endswith("/v1"):
+            return f"{base}/chat/completions"
+        return f"{base}/v1/chat/completions"
+
+    async def run_task(self, instruction: str) -> None:
+        self._stop_requested = False
+        while not self._steering_queue.empty():
+            self._steering_queue.get_nowait()
+
+        url = self._chat_completions_url()
+        sys_prompt = build_desktop_system_prompt(
+            self.config.custom_instructions, for_local_vlm=True
+        )
+        step_history: list[str] = []
+        current_goal = instruction.strip()
+
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {self.config.local_api_key or 'ollama'}",
+        }
+
+        async with httpx.AsyncClient(timeout=90.0) as client:
+            for step in range(1, self.config.max_agent_steps + 1):
+                if self._stop_requested:
+                    return
+
+                steered: list[str] = []
+                while not self._steering_queue.empty():
+                    note = self._steering_queue.get_nowait()
+                    steered.append(note)
+                    self.on_transcript("user", f"[Yönlendirme] {note}")
+
+                if steered:
+                    current_goal = f"{current_goal} | Yeni yönlendirme: {' ; '.join(steered)}"
+
+                frame: CapturedFrame = await asyncio.to_thread(self.capturer.capture)
+                b64_img = frame.base64_jpeg
+
+                recent_steps_str = (
+                    "\nÖnceki adımlar:\n" + "\n".join(step_history[-6:])
+                    if step_history
+                    else ""
+                )
+                user_text = (
+                    f"Kullanıcı Görevi: {current_goal}\n"
+                    f"Adım: {step}/{self.config.max_agent_steps} "
+                    f"(Görüntü boyutu: {frame.bounds.image_width}x{frame.bounds.image_height})."
+                    f"{recent_steps_str}\n"
+                    "Şimdi ekran görüntüsüne bakarak bir sonraki aksiyonu JSON formatında üret."
+                )
+
+                payload = {
+                    "model": self.config.local_model,
+                    "temperature": 0.1,
+                    "max_tokens": 512,
+                    "messages": [
+                        {"role": "system", "content": sys_prompt},
+                        {
+                            "role": "user",
+                            "content": [
+                                {"type": "text", "text": user_text},
+                                {
+                                    "type": "image_url",
+                                    "image_url": {
+                                        "url": f"data:image/jpeg;base64,{b64_img}"
+                                    },
+                                },
+                            ],
+                        },
+                    ],
+                }
+
+                try:
+                    resp = await client.post(url, headers=headers, json=payload)
+                    if resp.status_code >= 400:
+                        self.on_error(
+                            f"Yerel model sunucu hatası ({resp.status_code}): {resp.text[:240]}"
+                        )
+                        return
+                    data = resp.json()
+                except httpx.ConnectError:
+                    self.on_error(
+                        f"Yerel model sunucusuna bağlanılamadı ({self.config.local_base_url}). "
+                        "Ollama veya LM Studio'nun açık olduğundan emin olun."
+                    )
+                    return
+                except Exception as exc:
+                    self.on_error(f"Yerel model hatası: {exc}")
+                    return
+
+                if self._stop_requested:
+                    return
+
+                choice = (data.get("choices") or [{}])[0]
+                msg = choice.get("message") or {}
+                raw_content = msg.get("content") or ""
+
+                # Support native OpenAI tool_calls if local server returned them
+                tool_calls = msg.get("tool_calls") or []
+                if tool_calls:
+                    import json as _json
+
+                    raw_content = _json.dumps(
+                        [tc.get("function", {}) for tc in tool_calls],
+                        ensure_ascii=False,
+                    )
+
+                actions = parse_vlm_response(
+                    raw_content, self.config.local_coordinate_format
+                )
+
+                for action in actions:
+                    if self._stop_requested:
+                        return
+                    if action.thought:
+                        self.on_transcript("assistant", action.thought)
+                    elif action.action == ActionType.DONE and action.text:
+                        self.on_transcript("assistant", action.text)
+
+                    result = await self.on_action(action)
+                    step_history.append(f"- Adım {step}: {action.summary_tr()} ({result.get('status', 'ok')})")
+
+                    if action.action in (ActionType.DONE, ActionType.ASK_USER):
+                        return
+                    if result.get("status") == "cancelled":
+                        return
+
+                await asyncio.sleep(0.2)
