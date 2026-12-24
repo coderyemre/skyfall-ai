@@ -121,3 +121,23 @@ def get_physical_cursor_pos() -> Optional[tuple[int, int]]:
         return (int(pos[0]), int(pos[1]))
     except Exception:
         return None
+
+
+def get_active_window_title() -> str:
+    """Return the title of the currently focused desktop window on Windows 10/11."""
+    if not IS_WINDOWS:
+        return ""
+    try:
+        user32 = ctypes.windll.user32
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            return ""
+        length = user32.GetWindowTextLengthW(hwnd)
+        if length <= 0:
+            return ""
+        buf = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(hwnd, buf, length + 1)
+        return str(buf.value or "").strip()
+    except Exception:
+        return ""
+

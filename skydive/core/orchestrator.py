@@ -13,6 +13,7 @@ from skydive.audio.local_voice import LocalTTSSpeaker, OfflineVoiceEngine
 from skydive.config import ProviderMode, SkydiveConfig
 from skydive.control.input_controller import ActionInterruptedError, InputController
 from skydive.control.safety_monitor import SafetyMonitor
+from skydive.control.turkish_commands import TurkishFastRouter
 from skydive.models.actions import (
     ActionType,
     AgentStatus,
@@ -24,6 +25,7 @@ from skydive.models.actions import (
 from skydive.providers.gemini_live import GeminiLiveProvider
 from skydive.providers.gemini_vision import GeminiVisionProvider
 from skydive.providers.local_vlm import LocalVLMProvider
+from skydive.providers.turkish_hybrid import TurkishHybridProvider
 from skydive.vision.screen_capture import ScreenCapturer
 
 
@@ -101,6 +103,7 @@ class SkydiveOrchestrator(QObject):
         self._live_provider: Optional[GeminiLiveProvider] = None
         self._vision_provider: Optional[GeminiVisionProvider] = None
         self._local_provider: Optional[LocalVLMProvider] = None
+        self._hybrid_provider: Optional[TurkishHybridProvider] = None
         self._active_task: Optional[asyncio.Future] = None
 
         self._takeover_resume_event: Optional[asyncio.Event] = None
@@ -157,6 +160,9 @@ class SkydiveOrchestrator(QObject):
         labels = {
             ProviderMode.GEMINI_LIVE: "Gemini Live (Ses + Ekran)",
             ProviderMode.GEMINI_VISION: "Gemini Vision",
+            ProviderMode.TURKISH_HYBRID: (
+                f"Yerli Hibrit ({self.config.turkish_planner_model} + {self.config.local_model})"
+            ),
             ProviderMode.LOCAL_VLM: f"Yerel Model ({self.config.local_model})",
         }
         self.transcript_added.emit("system", f"Mod değiştirildi: {labels.get(mode, mode.value)}")
@@ -235,7 +241,7 @@ class SkydiveOrchestrator(QObject):
             self._live_provider.push_steering_text(clean)
             return
 
-        # 2. If iterative Vision / Local VLM loop is mid-flight, inject real-time steering!
+        # 2. If iterative Vision / Local VLM / Hybrid loop is mid-flight, inject real-time steering!
         if self._is_task_running():
             if self._vision_provider:
                 self._vision_provider.push_steering_text(clean)
@@ -243,13 +249,29 @@ class SkydiveOrchestrator(QObject):
             if self._local_provider:
                 self._local_provider.push_steering_text(clean)
                 return
+            if self._hybrid_provider:
+                self._hybrid_provider.push_steering_text(clean)
+                return
 
         # 3. Start a new desktop execution task
         self.transcript_added.emit("user", clean)
         self.input_controller.reset_cancel()
         self._manual_paused = False
 
-        if self.config.provider == ProviderMode.LOCAL_VLM:
+        # Zero-latency Turkish fast command shortcut path (independent of active AI backend)
+        if self.config.fast_turkish_router_enabled:
+            fast_actions = TurkishFastRouter.match_fast_command(clean)
+            if fast_actions:
+                self._active_task = asyncio.run_coroutine_threadsafe(
+                    self._run_fast_turkish_actions(fast_actions), self._loop
+                )
+                return
+
+        if self.config.provider == ProviderMode.TURKISH_HYBRID:
+            self._active_task = asyncio.run_coroutine_threadsafe(
+                self._run_turkish_hybrid_task(clean), self._loop
+            )
+        elif self.config.provider == ProviderMode.LOCAL_VLM:
             self._active_task = asyncio.run_coroutine_threadsafe(
                 self._run_local_vlm_task(clean), self._loop
             )
@@ -296,6 +318,8 @@ class SkydiveOrchestrator(QObject):
             self._vision_provider.request_stop()
         if self._local_provider:
             self._local_provider.request_stop()
+        if self._hybrid_provider:
+            self._hybrid_provider.request_stop()
         if self._confirm_future and not self._confirm_future.done():
             self._loop.call_soon_threadsafe(self._confirm_future.set_result, False)
         if self._takeover_resume_event:
@@ -403,6 +427,52 @@ class SkydiveOrchestrator(QObject):
             await self._local_provider.run_task(instruction)
         finally:
             self._local_provider = None
+            self.safety_monitor.set_agent_executing(False)
+            if self.audio_io.mic_active:
+                self._set_status(AgentStatus.LISTENING, "Çevrimdışı Ses Dinleniyor...")
+            else:
+                self._set_status(AgentStatus.IDLE, "Hazır")
+
+    async def _run_turkish_hybrid_task(self, instruction: str) -> None:
+        self._takeover_resume_event = asyncio.Event()
+        self._takeover_resume_event.set()
+
+        def _on_tr(role: str, txt: str) -> None:
+            self.transcript_added.emit(role, txt)
+            if role == "assistant" and self.audio_io.mic_active:
+                self.local_tts.speak(txt)
+
+        self._hybrid_provider = TurkishHybridProvider(
+            config=self.config,
+            capturer=self.capturer,
+            on_action=self._execute_action_pipeline,
+            on_transcript=_on_tr,
+            on_error=lambda err: self.error_occurred.emit(err),
+        )
+        self._set_status(
+            AgentStatus.THINKING,
+            f"Yerli Hibrit çalışıyor ({self.config.turkish_planner_model})...",
+        )
+        try:
+            await self._hybrid_provider.run_task(instruction)
+        finally:
+            self._hybrid_provider = None
+            self.safety_monitor.set_agent_executing(False)
+            if self.audio_io.mic_active:
+                self._set_status(AgentStatus.LISTENING, "Çevrimdışı Ses Dinleniyor...")
+            else:
+                self._set_status(AgentStatus.IDLE, "Hazır")
+
+    async def _run_fast_turkish_actions(self, actions: list[DesktopAction]) -> None:
+        self._takeover_resume_event = asyncio.Event()
+        self._takeover_resume_event.set()
+        try:
+            for action in actions:
+                self.transcript_added.emit("system", f"⚡ [Türkçe Hızlı Komut] {action.summary_tr()}")
+                res = await self._execute_action_pipeline(action)
+                if res.get("status") == "cancelled":
+                    break
+        finally:
             self.safety_monitor.set_agent_executing(False)
             if self.audio_io.mic_active:
                 self._set_status(AgentStatus.LISTENING, "Çevrimdışı Ses Dinleniyor...")

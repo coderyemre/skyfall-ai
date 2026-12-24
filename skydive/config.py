@@ -21,6 +21,7 @@ except ImportError:
 class ProviderMode(str, Enum):
     GEMINI_LIVE = "gemini_live"
     GEMINI_VISION = "gemini_vision"
+    TURKISH_HYBRID = "turkish_hybrid"
     LOCAL_VLM = "local_vlm"
 
 
@@ -32,6 +33,7 @@ class MouseSpeed(str, Enum):
 
 
 class LocalTTSEngine(str, Enum):
+    EDGE_NEURAL = "edge_neural"
     PYTTSX3 = "pyttsx3"
     PIPER = "piper"
     DISABLED = "disabled"
@@ -39,7 +41,7 @@ class LocalTTSEngine(str, Enum):
 
 class CoordinateFormat(str, Enum):
     AUTO = "auto"
-    NORM_1000 = "norm_1000"  # 0..1000 grid (Gemini, Qwen2.5-VL, UI-TARS)
+    NORM_1000 = "norm_1000"  # 0..1000 grid (Gemini, Qwen2.5-VL, Qwen3-VL, UI-TARS)
     NORM_1 = "norm_1"        # 0.0..1.0 normalized floats
     IMAGE_PX = "image_px"    # Raw pixels relative to sent screenshot dimensions
 
@@ -77,31 +79,64 @@ class SkydiveConfig(BaseModel):
     gemini_voice: str = "Aoede"
     live_screen_fps: float = 1.5
 
-    # Local Model Settings (Ollama / LM Studio / vLLM)
+    # Local Vision Model Settings (Ollama / LM Studio / vLLM / llama.cpp / EVREN)
     local_base_url: str = Field(
         default_factory=lambda: os.getenv(
             "SKYDIVE_LOCAL_BASE_URL", "http://localhost:11434/v1"
         )
     )
-    local_api_key: str = "ollama"
+    local_api_key: str = Field(
+        default_factory=lambda: os.getenv("SKYDIVE_LOCAL_API_KEY", "ollama")
+    )
     local_model: str = Field(
         default_factory=lambda: os.getenv("SKYDIVE_LOCAL_MODEL", "qwen2.5vl:7b")
     )
     local_coordinate_format: CoordinateFormat = CoordinateFormat.AUTO
+    local_num_ctx: int = 8192
+    local_keep_alive: str = "15m"
+    local_disable_thinking: bool = False
     max_agent_steps: int = 25
 
-    # Offline Voice (Faster-Whisper STT + Local TTS)
+    # Turkish / Domestic Hybrid Planner Settings (e.g. BİLGE, COSMOS, Kumru, Trendyol, EVREN)
+    turkish_planner_base_url: str = Field(
+        default_factory=lambda: os.getenv(
+            "SKYDIVE_TURKISH_PLANNER_BASE_URL", "http://localhost:11434/v1"
+        )
+    )
+    turkish_planner_api_key: str = Field(
+        default_factory=lambda: os.getenv(
+            "SKYDIVE_TURKISH_PLANNER_API_KEY", "ollama"
+        )
+    )
+    turkish_planner_model: str = Field(
+        default_factory=lambda: os.getenv(
+            "SKYDIVE_TURKISH_PLANNER_MODEL",
+            "hf.co/ytu-ce-cosmos/Turkish-Gemma-9b-T1-GGUF:Q4_K_M",
+        )
+    )
+    fast_turkish_router_enabled: bool = True
+
+    # Offline & Turkish Voice (Faster-Whisper STT + Edge Neural / Piper / SAPI5 TTS)
     offline_stt_enabled: bool = True
     whisper_model_size: str = Field(
         default_factory=lambda: os.getenv("SKYDIVE_WHISPER_MODEL", "small")
     )
     whisper_device: str = "auto"  # auto | cuda | cpu
+    whisper_initial_prompt: str = (
+        "Masaüstü bilgisayar kontrol komutları: tıkla, çift tıkla, sağ tıkla, "
+        "aşağı kaydır, yukarı kaydır, yeni sekme, kapat, kaydet, kopyala, yapıştır, "
+        "Dosya Gezgini, Ayarlar, Başlat, Not Defteri, Hesap Makinesi, Chrome."
+    )
     language: str = Field(
         default_factory=lambda: os.getenv("SKYDIVE_LANGUAGE", "tr")
     )
     vad_energy_threshold: float = 0.018
     vad_silence_duration_sec: float = 0.85
     local_tts_engine: LocalTTSEngine = LocalTTSEngine.PYTTSX3
+    edge_tts_voice: str = Field(
+        default_factory=lambda: os.getenv("SKYDIVE_EDGE_TTS_VOICE", "tr-TR-EmelNeural")
+    )
+    piper_voice_preset: str = "dcx514ai-cem-high"
     piper_executable_path: str = ""
     piper_model_path: str = ""
 

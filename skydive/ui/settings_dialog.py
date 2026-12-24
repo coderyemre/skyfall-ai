@@ -1,4 +1,4 @@
-"""Tabbed dark-mode Settings dialog with Ollama / LM Studio model auto-discovery."""
+"""5-tab dark-mode Settings dialog with Turkish/Domestic model catalog, Ollama puller, EVREN API, and Turkish Voice setup."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import threading
 from typing import Optional
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -17,6 +18,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPlainTextEdit,
+    QProgressBar,
     QPushButton,
     QSpinBox,
     QTabWidget,
@@ -24,21 +26,34 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from skydive.audio.local_voice import LocalTTSSpeaker, download_piper_turkish_voice
 from skydive.config import (
     CoordinateFormat,
     LocalTTSEngine,
     MouseSpeed,
-    ProviderMode,
     SkydiveConfig,
 )
-from skydive.providers.local_vlm import discover_local_models
+from skydive.providers.local_vlm import discover_local_models, pull_ollama_model
+from skydive.providers.model_catalog import (
+    EDGE_TURKISH_VOICES,
+    SERVER_PRESETS,
+    TURKISH_PIPER_VOICES,
+    TURKISH_WHISPER_PRESETS,
+    CatalogModel,
+    get_catalog_by_role,
+    get_server_preset,
+)
 from skydive.vision.screen_capture import ScreenCapturer
 
 
 class SettingsDialog(QDialog):
-    """Comprehensive configuration dialog for Gemini Live, Local VLMs, Offline Voice, and Safety."""
+    """Configuration dialog for Gemini Live, Turkish/Domestic Hybrid, Local VLMs, Turkish Voice, and Safety."""
 
-    models_discovered = Signal(list)
+    models_discovered = Signal(str, list)  # (target: "planner"|"vlm", models)
+    pull_progress = Signal(str, str, int)  # (target: "planner"|"vlm", message, pct)
+    pull_finished = Signal(str, bool, str)  # (target: "planner"|"vlm", success, model_tag)
+    piper_progress = Signal(str)
+    piper_finished = Signal(bool, str, str)  # (ok, exe_or_err, onnx_path)
 
     def __init__(
         self,
@@ -47,12 +62,17 @@ class SettingsDialog(QDialog):
         parent: Optional[QWidget] = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Skydive Ayarları")
-        self.setMinimumSize(560, 520)
+        self.setWindowTitle("Skydive Ayarları — v1.1.0")
+        self.setMinimumSize(660, 600)
         self._config = config.model_copy(deep=True)
         self._capturer = capturer
+        self._pull_cancel_flags = {"planner": False, "vlm": False}
 
-        self.models_discovered.connect(self._populate_discovered_models)
+        self.models_discovered.connect(self._on_models_discovered)
+        self.pull_progress.connect(self._on_pull_progress)
+        self.pull_finished.connect(self._on_pull_finished)
+        self.piper_progress.connect(self._on_piper_progress)
+        self.piper_finished.connect(self._on_piper_finished)
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -61,8 +81,9 @@ class SettingsDialog(QDialog):
 
         tabs = QTabWidget(self)
         tabs.addTab(self._build_gemini_tab(), "⚡ Gemini")
-        tabs.addTab(self._build_local_tab(), "🖥 Yerel Model")
-        tabs.addTab(self._build_voice_tab(), "🎙 Çevrimdışı Ses")
+        tabs.addTab(self._build_turkish_tab(), "🇹🇷 Yerli & Türkçe")
+        tabs.addTab(self._build_local_tab(), "🖥 Yerel Görsel (VLM)")
+        tabs.addTab(self._build_voice_tab(), "🎙 Türkçe Ses")
         tabs.addTab(self._build_safety_tab(), "🛡 Kontrol & Güvenlik")
         root.addWidget(tabs)
 
@@ -77,6 +98,9 @@ class SettingsDialog(QDialog):
         btn_row.addWidget(save_btn)
         root.addLayout(btn_row)
 
+    # ------------------------------------------------------------------
+    # Tab 1: Gemini
+    # ------------------------------------------------------------------
     def _build_gemini_tab(self) -> QWidget:
         w = QWidget()
         form = QFormLayout(w)
@@ -99,12 +123,11 @@ class SettingsDialog(QDialog):
 
         self.live_model_combo = QComboBox()
         self.live_model_combo.setEditable(True)
-        live_presets = [
+        for m in [
             "gemini-2.5-flash-native-audio-preview-12-2025",
             "gemini-2.0-flash-live-001",
             "gemini-3.8-flash",
-        ]
-        for m in live_presets:
+        ]:
             self.live_model_combo.addItem(m)
         self.live_model_combo.setCurrentText(self._config.gemini_live_model)
         form.addRow("Gemini Live Modeli:", self.live_model_combo)
@@ -138,45 +161,185 @@ class SettingsDialog(QDialog):
         form.addRow(hint)
         return w
 
+    # ------------------------------------------------------------------
+    # Tab 2: Turkish & Domestic Models (Planner / EVREN / Catalog)
+    # ------------------------------------------------------------------
+    def _build_turkish_tab(self) -> QWidget:
+        w = QWidget()
+        form = QFormLayout(w)
+        form.setSpacing(10)
+
+        self.tr_catalog_combo = QComboBox()
+        for item in get_catalog_by_role("planner"):
+            self.tr_catalog_combo.addItem(item.display_name, item)
+        self.tr_catalog_combo.currentIndexChanged.connect(self._update_tr_catalog_info)
+        form.addRow("Yerli / Türkçe Model Kataloğu:", self.tr_catalog_combo)
+
+        self.tr_catalog_info_lbl = QLabel("")
+        self.tr_catalog_info_lbl.setWordWrap(True)
+        self.tr_catalog_info_lbl.setStyleSheet("color: #CBD5E1; font-size: 12px; padding: 2px 0;")
+        form.addRow("", self.tr_catalog_info_lbl)
+
+        cat_actions = QHBoxLayout()
+        assign_btn = QPushButton("📌 Planlayıcıya Ata")
+        assign_btn.clicked.connect(self._assign_selected_tr_model)
+        self.planner_pull_btn = QPushButton("⬇ Ollama ile İndir")
+        self.planner_pull_btn.clicked.connect(lambda: self._start_ollama_pull("planner"))
+        copy_cmd_btn = QPushButton("📋 Komutu Kopyala")
+        copy_cmd_btn.clicked.connect(self._copy_selected_tr_command)
+        cat_actions.addWidget(assign_btn)
+        cat_actions.addWidget(self.planner_pull_btn)
+        cat_actions.addWidget(copy_cmd_btn)
+        form.addRow("", cat_actions)
+
+        self.planner_pull_bar = QProgressBar()
+        self.planner_pull_bar.setRange(0, 100)
+        self.planner_pull_bar.setVisible(False)
+        form.addRow("", self.planner_pull_bar)
+
+        self.planner_status_lbl = QLabel(
+            "🇹🇷 Hibrit Kip: Türkçe planlama için yerli LLM + ekranda tıklama için yerel VLM birlikte çalışır."
+        )
+        self.planner_status_lbl.setWordWrap(True)
+        self.planner_status_lbl.setStyleSheet("color: #94A3B8; font-size: 12px;")
+        form.addRow("", self.planner_status_lbl)
+
+        # Server presets (Ollama, LM Studio, vLLM, SSB EVREN)
+        preset_row = QHBoxLayout()
+        for preset_id, short_label in (
+            ("ollama", "Ollama"),
+            ("lm_studio", "LM Studio"),
+            ("vllm", "vLLM"),
+            ("evren", "🇹🇷 SSB EVREN"),
+        ):
+            btn = QPushButton(short_label)
+            btn.clicked.connect(lambda _=False, pid=preset_id: self._apply_server_preset("planner", pid))
+            preset_row.addWidget(btn)
+        form.addRow("Planlayıcı Sunucusu:", preset_row)
+
+        self.planner_url_edit = QLineEdit(self._config.turkish_planner_base_url)
+        form.addRow("Planlayıcı API URL:", self.planner_url_edit)
+
+        pk_row = QHBoxLayout()
+        self.planner_key_edit = QLineEdit(self._config.turkish_planner_api_key)
+        self.planner_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.planner_key_edit.setPlaceholderText("Ollama için 'ollama', SSB EVREN için API anahtarınız")
+        pk_show = QPushButton("Göster")
+        pk_show.setCheckable(True)
+        pk_show.toggled.connect(
+            lambda checked: self.planner_key_edit.setEchoMode(
+                QLineEdit.EchoMode.Normal if checked else QLineEdit.EchoMode.Password
+            )
+        )
+        pk_row.addWidget(self.planner_key_edit, 1)
+        pk_row.addWidget(pk_show)
+        form.addRow("Planlayıcı API Anahtarı:", pk_row)
+
+        pmodel_row = QHBoxLayout()
+        self.planner_model_combo = QComboBox()
+        self.planner_model_combo.setEditable(True)
+        for item in get_catalog_by_role("planner"):
+            self.planner_model_combo.addItem(item.model_tag)
+        self.planner_model_combo.setCurrentText(self._config.turkish_planner_model)
+        self.planner_scan_btn = QPushButton("🔍 Tara")
+        self.planner_scan_btn.clicked.connect(lambda: self._scan_models("planner"))
+        pmodel_row.addWidget(self.planner_model_combo, 1)
+        pmodel_row.addWidget(self.planner_scan_btn)
+        form.addRow("Aktif Planlayıcı Model:", pmodel_row)
+
+        self.chk_fast_tr_router = QCheckBox(
+            "⚡ Türkçe Hızlı Komut Yönlendirici (<5ms — 'kopyala', 'yeni sekme aç', 'ayarları aç' vb.)"
+        )
+        self.chk_fast_tr_router.setChecked(self._config.fast_turkish_router_enabled)
+        form.addRow(self.chk_fast_tr_router)
+
+        self._update_tr_catalog_info()
+        return w
+
+    def _update_tr_catalog_info(self) -> None:
+        item: Optional[CatalogModel] = self.tr_catalog_combo.currentData()
+        if not item:
+            return
+        cat_badge = "🇹🇷 Yerli" if item.category == "yerli" else "Türkçe İnce-Ayarlı"
+        think_badge = " • Düşünme (<think>) destekli" if item.supports_thinking else ""
+        self.tr_catalog_info_lbl.setText(
+            f"{cat_badge} • {item.developer} • Min ~{item.min_vram_gb:.1f} GB VRAM{think_badge}\n"
+            f"Etiket: {item.model_tag}\n{item.description}"
+        )
+        self.planner_pull_btn.setEnabled(item.ollama_pullable)
+
+    def _assign_selected_tr_model(self) -> None:
+        item: Optional[CatalogModel] = self.tr_catalog_combo.currentData()
+        if item:
+            self.planner_model_combo.setCurrentText(item.model_tag)
+            self.planner_status_lbl.setText(f"📌 Planlayıcı olarak atandı: {item.display_name}")
+
+    def _copy_selected_tr_command(self) -> None:
+        item: Optional[CatalogModel] = self.tr_catalog_combo.currentData()
+        if not item:
+            return
+        clip = QGuiApplication.clipboard()
+        if clip is not None:
+            clip.setText(item.pull_command)
+        self.planner_status_lbl.setText(f"📋 Panoya kopyalandı: {item.pull_command}")
+
+    # ------------------------------------------------------------------
+    # Tab 3: Local Vision Models (VLM)
+    # ------------------------------------------------------------------
     def _build_local_tab(self) -> QWidget:
         w = QWidget()
         form = QFormLayout(w)
         form.setSpacing(10)
 
         preset_row = QHBoxLayout()
-        ollama_btn = QPushButton("Ollama (localhost:11434)")
-        ollama_btn.clicked.connect(
-            lambda: self.local_url_edit.setText("http://localhost:11434/v1")
-        )
-        lmstudio_btn = QPushButton("LM Studio (localhost:1234)")
-        lmstudio_btn.clicked.connect(
-            lambda: self.local_url_edit.setText("http://localhost:1234/v1")
-        )
-        preset_row.addWidget(ollama_btn)
-        preset_row.addWidget(lmstudio_btn)
+        for preset in SERVER_PRESETS:
+            short = preset.label.split("(")[0].strip()
+            if preset.id == "evren":
+                short = "🇹🇷 EVREN"
+            btn = QPushButton(short)
+            btn.setToolTip(preset.note)
+            btn.clicked.connect(lambda _=False, pid=preset.id: self._apply_server_preset("vlm", pid))
+            preset_row.addWidget(btn)
         form.addRow("Hızlı Sunucu Seçimi:", preset_row)
 
         self.local_url_edit = QLineEdit(self._config.local_base_url)
         form.addRow("OpenAI-Uyumlu API URL:", self.local_url_edit)
 
+        vk_row = QHBoxLayout()
+        self.local_key_edit = QLineEdit(self._config.local_api_key)
+        self.local_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.local_key_edit.setPlaceholderText("Ollama için 'ollama', EVREN/vLLM için API anahtarı")
+        vk_show = QPushButton("Göster")
+        vk_show.setCheckable(True)
+        vk_show.toggled.connect(
+            lambda checked: self.local_key_edit.setEchoMode(
+                QLineEdit.EchoMode.Normal if checked else QLineEdit.EchoMode.Password
+            )
+        )
+        vk_row.addWidget(self.local_key_edit, 1)
+        vk_row.addWidget(vk_show)
+        form.addRow("API Anahtarı:", vk_row)
+
         model_row = QHBoxLayout()
         self.local_model_combo = QComboBox()
         self.local_model_combo.setEditable(True)
-        for m in [
-            "qwen2.5vl:7b",
-            "qwen3-vl:8b",
-            "ui-tars:7b",
-            "gemma3:12b",
-            "llama3.2-vision:11b",
-        ]:
-            self.local_model_combo.addItem(m)
+        for item in get_catalog_by_role("vision"):
+            self.local_model_combo.addItem(item.model_tag)
         self.local_model_combo.setCurrentText(self._config.local_model)
 
-        self.scan_btn = QPushButton("🔍 Modelleri Tara")
-        self.scan_btn.clicked.connect(self._scan_local_models)
+        self.scan_btn = QPushButton("🔍 Tara")
+        self.scan_btn.clicked.connect(lambda: self._scan_models("vlm"))
+        self.vlm_pull_btn = QPushButton("⬇ Ollama ile İndir")
+        self.vlm_pull_btn.clicked.connect(lambda: self._start_ollama_pull("vlm"))
         model_row.addWidget(self.local_model_combo, 1)
         model_row.addWidget(self.scan_btn)
-        form.addRow("Yerel Görsel Model:", model_row)
+        model_row.addWidget(self.vlm_pull_btn)
+        form.addRow("Yerel Görsel Model (VLM):", model_row)
+
+        self.vlm_pull_bar = QProgressBar()
+        self.vlm_pull_bar.setRange(0, 100)
+        self.vlm_pull_bar.setVisible(False)
+        form.addRow("", self.vlm_pull_bar)
 
         self.coord_combo = QComboBox()
         self.coord_combo.addItem("Otomatik Algıla (Önerilen)", CoordinateFormat.AUTO.value)
@@ -188,24 +351,43 @@ class SettingsDialog(QDialog):
             self.coord_combo.setCurrentIndex(idx)
         form.addRow("Koordinat Ölçeği:", self.coord_combo)
 
+        self.chk_disable_thinking = QCheckBox(
+            "⚡ /no_think Hızlı Mod (Qwen3 / Trendyol-T1 modellerinde düşünme bloğunu kısaltır)"
+        )
+        self.chk_disable_thinking.setChecked(self._config.local_disable_thinking)
+        form.addRow(self.chk_disable_thinking)
+
         self.scan_status_lbl = QLabel(
-            "💡 Ollama'da görsel model indirmek için:  ollama pull qwen2.5vl:7b"
+            "💡 Önerilen: ollama pull qwen3-vl:8b  veya  ollama pull qwen2.5vl:7b  |  "
+            "Yerli VLM: Trendyol/Trendyol-Vision-Flash (vLLM / LM Studio ile)"
         )
         self.scan_status_lbl.setWordWrap(True)
         self.scan_status_lbl.setStyleSheet("color: #94A3B8; font-size: 12px;")
         form.addRow(self.scan_status_lbl)
         return w
 
+    # ------------------------------------------------------------------
+    # Tab 4: Turkish Voice (Whisper TR + Edge Neural + Piper + SAPI5)
+    # ------------------------------------------------------------------
     def _build_voice_tab(self) -> QWidget:
         w = QWidget()
         form = QFormLayout(w)
         form.setSpacing(10)
 
         self.whisper_size_combo = QComboBox()
-        for s in ["tiny", "base", "small", "medium", "large-v3-turbo"]:
-            self.whisper_size_combo.addItem(s)
+        self.whisper_size_combo.setEditable(True)
+        for preset in TURKISH_WHISPER_PRESETS:
+            self.whisper_size_combo.addItem(f"{preset.model_name}", preset.model_name)
         self.whisper_size_combo.setCurrentText(self._config.whisper_model_size)
-        form.addRow("Faster-Whisper Modeli:", self.whisper_size_combo)
+        form.addRow("Türkçe / Whisper STT Modeli:", self.whisper_size_combo)
+
+        whisper_hint = QLabel(
+            "Önerilen: ogulcanakca/faster-whisper-small-tr (hızlı INT8) • "
+            "Yüksek doğruluk: altintasutku/whisper-large-v3-turkish-ct2-int8"
+        )
+        whisper_hint.setWordWrap(True)
+        whisper_hint.setStyleSheet("color: #94A3B8; font-size: 11px;")
+        form.addRow("", whisper_hint)
 
         self.whisper_dev_combo = QComboBox()
         self.whisper_dev_combo.addItem("Otomatik (GPU varsa CUDA, yoksa CPU)", "auto")
@@ -220,24 +402,62 @@ class SettingsDialog(QDialog):
         self.lang_edit.setPlaceholderText("tr (Otomatik algılama için boş bırakın)")
         form.addRow("Konuşma Dili:", self.lang_edit)
 
+        self.whisper_prompt_edit = QPlainTextEdit(self._config.whisper_initial_prompt)
+        self.whisper_prompt_edit.setFixedHeight(58)
+        form.addRow("Türkçe Komut İpucu (Prompt):", self.whisper_prompt_edit)
+
         self.tts_combo = QComboBox()
-        self.tts_combo.addItem("Windows Yerel Ses (SAPI5 / pyttsx3)", LocalTTSEngine.PYTTSX3.value)
+        self.tts_combo.addItem("Edge Neural Türkçe (Doğal — Çevrimiçi)", LocalTTSEngine.EDGE_NEURAL.value)
         self.tts_combo.addItem("Piper Neural TTS (Çevrimdışı ONNX)", LocalTTSEngine.PIPER.value)
+        self.tts_combo.addItem("Windows Yerel Ses (SAPI5 / pyttsx3)", LocalTTSEngine.PYTTSX3.value)
         self.tts_combo.addItem("Kapalı (Sadece Metin)", LocalTTSEngine.DISABLED.value)
         idx_tts = self.tts_combo.findData(self._config.local_tts_engine.value)
         if idx_tts >= 0:
             self.tts_combo.setCurrentIndex(idx_tts)
-        form.addRow("Yerel Konuşma (TTS):", self.tts_combo)
+        form.addRow("Seslendirme Motoru (TTS):", self.tts_combo)
+
+        self.edge_voice_combo = QComboBox()
+        for voice_id, voice_label in EDGE_TURKISH_VOICES:
+            self.edge_voice_combo.addItem(voice_label, voice_id)
+        idx_e = self.edge_voice_combo.findData(self._config.edge_tts_voice)
+        if idx_e >= 0:
+            self.edge_voice_combo.setCurrentIndex(idx_e)
+        form.addRow("Edge Neural Türkçe Ses:", self.edge_voice_combo)
+
+        self.piper_preset_combo = QComboBox()
+        for pvoice in TURKISH_PIPER_VOICES:
+            self.piper_preset_combo.addItem(pvoice.label, pvoice.id)
+        idx_p = self.piper_preset_combo.findData(self._config.piper_voice_preset)
+        if idx_p >= 0:
+            self.piper_preset_combo.setCurrentIndex(idx_p)
+        form.addRow("Türkçe Piper Ses Paketi:", self.piper_preset_combo)
+
+        piper_btn_row = QHBoxLayout()
+        self.piper_install_btn = QPushButton("⬇ Türkçe Piper Sesini Otomatik Kur")
+        self.piper_install_btn.clicked.connect(self._install_piper_voice)
+        self.test_tts_btn = QPushButton("🔊 Türkçe Sesi Test Et")
+        self.test_tts_btn.clicked.connect(self._test_turkish_tts)
+        piper_btn_row.addWidget(self.piper_install_btn)
+        piper_btn_row.addWidget(self.test_tts_btn)
+        form.addRow("", piper_btn_row)
 
         self.piper_exe_edit = QLineEdit(self._config.piper_executable_path)
-        self.piper_exe_edit.setPlaceholderText("İsteğe bağlı: C:\\piper\\piper.exe")
+        self.piper_exe_edit.setPlaceholderText("Otomatik kurulur veya özel yol: C:\\piper\\piper.exe")
         form.addRow("Piper Çalıştırılabilir:", self.piper_exe_edit)
 
         self.piper_model_edit = QLineEdit(self._config.piper_model_path)
-        self.piper_model_edit.setPlaceholderText("İsteğe bağlı: C:\\piper\\tr_TR-dfki-medium.onnx")
+        self.piper_model_edit.setPlaceholderText("Otomatik kurulur veya özel .onnx yolu")
         form.addRow("Piper Ses Modeli (.onnx):", self.piper_model_edit)
+
+        self.voice_status_lbl = QLabel("")
+        self.voice_status_lbl.setWordWrap(True)
+        self.voice_status_lbl.setStyleSheet("color: #94A3B8; font-size: 12px;")
+        form.addRow("", self.voice_status_lbl)
         return w
 
+    # ------------------------------------------------------------------
+    # Tab 5: Control & Safety
+    # ------------------------------------------------------------------
     def _build_safety_tab(self) -> QWidget:
         w = QWidget()
         form = QFormLayout(w)
@@ -287,31 +507,155 @@ class SettingsDialog(QDialog):
         form.addRow("Özel Talimatlar:", self.custom_prompt_edit)
         return w
 
-    def _scan_local_models(self) -> None:
-        url = self.local_url_edit.text().strip()
-        self.scan_btn.setEnabled(False)
-        self.scan_status_lbl.setText("⏳ Yerel sunucu taranıyor...")
+    # ------------------------------------------------------------------
+    # Server Presets, Model Discovery, Streaming Ollama Pull & Piper Setup
+    # ------------------------------------------------------------------
+    def _apply_server_preset(self, target: str, preset_id: str) -> None:
+        preset = get_server_preset(preset_id)
+        if not preset:
+            return
+        if target == "planner":
+            self.planner_url_edit.setText(preset.base_url)
+            if not preset.requires_api_key:
+                self.planner_key_edit.setText(preset.default_api_key)
+            self.planner_status_lbl.setText(f"Sunucu seçildi: {preset.label} — {preset.note}")
+        else:
+            self.local_url_edit.setText(preset.base_url)
+            if not preset.requires_api_key:
+                self.local_key_edit.setText(preset.default_api_key)
+            self.scan_status_lbl.setText(f"Sunucu seçildi: {preset.label} — {preset.note}")
+
+    def _scan_models(self, target: str) -> None:
+        if target == "planner":
+            url = self.planner_url_edit.text().strip()
+            api_key = self.planner_key_edit.text().strip()
+            self.planner_scan_btn.setEnabled(False)
+            self.planner_status_lbl.setText("⏳ Planlayıcı sunucusu taranıyor...")
+        else:
+            url = self.local_url_edit.text().strip()
+            api_key = self.local_key_edit.text().strip()
+            self.scan_btn.setEnabled(False)
+            self.scan_status_lbl.setText("⏳ Görsel model sunucusu taranıyor...")
 
         def _worker() -> None:
-            models = asyncio.run(discover_local_models(url))
-            self.models_discovered.emit(models)
+            models = asyncio.run(discover_local_models(url, api_key=api_key))
+            self.models_discovered.emit(target, models)
 
         threading.Thread(target=_worker, daemon=True).start()
 
-    def _populate_discovered_models(self, models: list) -> None:
-        self.scan_btn.setEnabled(True)
+    def _on_models_discovered(self, target: str, models: list) -> None:
+        if target == "planner":
+            btn, combo, lbl = self.planner_scan_btn, self.planner_model_combo, self.planner_status_lbl
+        else:
+            btn, combo, lbl = self.scan_btn, self.local_model_combo, self.scan_status_lbl
+
+        btn.setEnabled(True)
         if not models:
-            self.scan_status_lbl.setText(
-                "⚠️ Sunucuda model bulunamadı veya Ollama / LM Studio çalışmıyor."
-            )
+            lbl.setText("⚠️ Sunucuda model bulunamadı veya sunucu / API anahtarı erişilemiyor.")
             return
-        current = self.local_model_combo.currentText()
-        self.local_model_combo.clear()
+        current = combo.currentText()
+        combo.clear()
         for m in models:
-            self.local_model_combo.addItem(str(m))
+            combo.addItem(str(m))
         if current in models:
-            self.local_model_combo.setCurrentText(current)
-        self.scan_status_lbl.setText(f"✅ {len(models)} yerel model bulundu!")
+            combo.setCurrentText(current)
+        lbl.setText(f"✅ {len(models)} model bulundu!")
+
+    def _start_ollama_pull(self, target: str) -> None:
+        if target == "planner":
+            url = self.planner_url_edit.text().strip()
+            item: Optional[CatalogModel] = self.tr_catalog_combo.currentData()
+            tag = item.model_tag if item else self.planner_model_combo.currentText().strip()
+            self.planner_pull_btn.setEnabled(False)
+            self.planner_pull_bar.setValue(0)
+            self.planner_pull_bar.setVisible(True)
+        else:
+            url = self.local_url_edit.text().strip()
+            tag = self.local_model_combo.currentText().strip()
+            self.vlm_pull_btn.setEnabled(False)
+            self.vlm_pull_bar.setValue(0)
+            self.vlm_pull_bar.setVisible(True)
+
+        self._pull_cancel_flags[target] = False
+
+        def _worker() -> None:
+            ok = asyncio.run(
+                pull_ollama_model(
+                    base_url=url,
+                    model_tag=tag,
+                    on_progress=lambda msg, pct: self.pull_progress.emit(target, msg, pct),
+                    cancel_check=lambda: self._pull_cancel_flags.get(target, False),
+                )
+            )
+            self.pull_finished.emit(target, ok, tag)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_pull_progress(self, target: str, msg: str, pct: int) -> None:
+        if target == "planner":
+            self.planner_status_lbl.setText(msg)
+            self.planner_pull_bar.setValue(pct)
+        else:
+            self.scan_status_lbl.setText(msg)
+            self.vlm_pull_bar.setValue(pct)
+
+    def _on_pull_finished(self, target: str, ok: bool, tag: str) -> None:
+        if target == "planner":
+            self.planner_pull_btn.setEnabled(True)
+            if ok:
+                self.planner_model_combo.setCurrentText(tag)
+                self.planner_pull_bar.setValue(100)
+        else:
+            self.vlm_pull_btn.setEnabled(True)
+            if ok:
+                self.local_model_combo.setCurrentText(tag)
+                self.vlm_pull_bar.setValue(100)
+
+    def _install_piper_voice(self) -> None:
+        preset_id = str(self.piper_preset_combo.currentData())
+        self.piper_install_btn.setEnabled(False)
+        self.voice_status_lbl.setText("⏳ Türkçe Piper ses paketi indiriliyor...")
+
+        def _worker() -> None:
+            try:
+                exe_path, onnx_path = asyncio.run(
+                    download_piper_turkish_voice(
+                        preset_id=preset_id,
+                        on_progress=lambda msg: self.piper_progress.emit(msg),
+                    )
+                )
+                self.piper_finished.emit(True, exe_path, onnx_path)
+            except Exception as exc:
+                self.piper_finished.emit(False, str(exc), "")
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_piper_progress(self, msg: str) -> None:
+        self.voice_status_lbl.setText(msg)
+
+    def _on_piper_finished(self, ok: bool, exe_or_err: str, onnx_path: str) -> None:
+        self.piper_install_btn.setEnabled(True)
+        if ok:
+            if exe_or_err:
+                self.piper_exe_edit.setText(exe_or_err)
+            if onnx_path:
+                self.piper_model_edit.setText(onnx_path)
+            idx_piper = self.tts_combo.findData(LocalTTSEngine.PIPER.value)
+            if idx_piper >= 0:
+                self.tts_combo.setCurrentIndex(idx_piper)
+            self.voice_status_lbl.setText("✅ Türkçe Piper sesi kuruldu ve seçildi!")
+        else:
+            self.voice_status_lbl.setText(f"⚠️ Piper kurulum hatası: {exe_or_err}")
+
+    def _test_turkish_tts(self) -> None:
+        temp_cfg = self._config.model_copy(deep=True)
+        temp_cfg.local_tts_engine = LocalTTSEngine(self.tts_combo.currentData())
+        temp_cfg.edge_tts_voice = str(self.edge_voice_combo.currentData() or "tr-TR-EmelNeural")
+        temp_cfg.piper_executable_path = self.piper_exe_edit.text().strip()
+        temp_cfg.piper_model_path = self.piper_model_edit.text().strip()
+        speaker = LocalTTSSpeaker(temp_cfg)
+        speaker.speak("Merhaba! Skydive Türkçe ses testi başarılı.")
+        self.voice_status_lbl.setText("🔊 Ses testi başlatıldı...")
 
     def _on_save(self) -> None:
         self._config.gemini_api_key = self.api_key_edit.text().strip()
@@ -320,16 +664,26 @@ class SettingsDialog(QDialog):
         self._config.gemini_voice = self.voice_combo.currentText().strip()
         self._config.live_screen_fps = float(self.fps_spin.value())
 
+        self._config.turkish_planner_base_url = self.planner_url_edit.text().strip()
+        self._config.turkish_planner_api_key = self.planner_key_edit.text().strip()
+        self._config.turkish_planner_model = self.planner_model_combo.currentText().strip()
+        self._config.fast_turkish_router_enabled = self.chk_fast_tr_router.isChecked()
+
         self._config.local_base_url = self.local_url_edit.text().strip()
+        self._config.local_api_key = self.local_key_edit.text().strip()
         self._config.local_model = self.local_model_combo.currentText().strip()
         self._config.local_coordinate_format = CoordinateFormat(
             self.coord_combo.currentData()
         )
+        self._config.local_disable_thinking = self.chk_disable_thinking.isChecked()
 
         self._config.whisper_model_size = self.whisper_size_combo.currentText().strip()
         self._config.whisper_device = str(self.whisper_dev_combo.currentData())
         self._config.language = self.lang_edit.text().strip()
+        self._config.whisper_initial_prompt = self.whisper_prompt_edit.toPlainText().strip()
         self._config.local_tts_engine = LocalTTSEngine(self.tts_combo.currentData())
+        self._config.edge_tts_voice = str(self.edge_voice_combo.currentData() or "tr-TR-EmelNeural")
+        self._config.piper_voice_preset = str(self.piper_preset_combo.currentData() or "dcx514ai-cem-high")
         self._config.piper_executable_path = self.piper_exe_edit.text().strip()
         self._config.piper_model_path = self.piper_model_edit.text().strip()
 

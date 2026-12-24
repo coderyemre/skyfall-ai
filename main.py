@@ -9,11 +9,11 @@ import sys
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Skydive — Gemini Live & Yerel Model Destekli Masaüstü Kontrol Asistanı"
+        description="Skydive AI v1.1.0 — Gemini Live, Yerli/Türkçe Hibrit & Yerel Model Masaüstü Kontrol Asistanı"
     )
     parser.add_argument(
         "--provider",
-        choices=["gemini_live", "gemini_vision", "local_vlm"],
+        choices=["gemini_live", "gemini_vision", "turkish_hybrid", "local_vlm"],
         help="Başlangıç sağlayıcı modunu seçin",
     )
     parser.add_argument(

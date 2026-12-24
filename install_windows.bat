@@ -3,7 +3,7 @@ cd /d "%~dp0"
 title Skydive AI - Windows Kurulum Araci
 
 echo ============================================================
-echo   SKYDIVE AI - Masaustu Kontrol Asistani Kurulumu
+echo   SKYDIVE AI v1.1.0 - Masaustu Kontrol Asistani Kurulumu
 echo ============================================================
 echo Calisma dizini: %CD%
 echo.
@@ -40,13 +40,13 @@ if errorlevel 1 goto :err_pip
 
 echo.
 echo [3/4] Temel Skydive paketleri yukleniyor - 1-2 dk surebilir...
-".venv\Scripts\python.exe" -m pip install PySide6 mss Pillow numpy google-genai httpx pydantic python-dotenv pyautogui pynput pyperclip sounddevice pyttsx3
+".venv\Scripts\python.exe" -m pip install PySide6 mss Pillow numpy google-genai httpx pydantic python-dotenv pyautogui pynput pyperclip sounddevice pyttsx3 edge-tts
 if errorlevel 1 goto :err_deps
 
 echo.
 echo [4/4] Cevrimdisi ses tanima paketi faster-whisper yukleniyor...
 ".venv\Scripts\python.exe" -m pip install faster-whisper
-if errorlevel 1 echo [UYARI] faster-whisper bu Python surumunde kurulamadi; Gemini Live ve diger tum ozellikler sorunsuz calisacaktir.
+if errorlevel 1 echo [UYARI] faster-whisper bu Python surumunde kurulamadi; Gemini Live, Edge TTS ve diger tum ozellikler sorunsuz calisacaktir.
 
 if exist ".env" goto :finish_ok
 if exist ".env.example" copy /y ".env.example" ".env" >nul

@@ -1,63 +1,60 @@
-# Skydive AI — Masaüstü Kontrol Asistanı (Gemini Live & Yerel Model Sürümü)
+# Skydive AI v1.1.0 — Masaüstü Kontrol Asistanı (Gemini Live, Yerli/Türkçe Hibrit & Yerel Modeller)
 
-**Skydive AI**, bilgisayarınızı **canlı sesinizle veya yazarak** gerçek zamanlı kontrol etmenizi sağlayan, **Google Gemini Multimodal Live API**, **Gemini Vision** ve **Yerel Görsel Yapay Zeka Modelleri (Ollama / LM Studio — Qwen-VL, UI-TARS, Gemma 3)** ile çalışan açık mimarili bir Windows 10/11 masaüstü ajanıdır.
+**Skydive AI**, bilgisayarınızı **canlı sesinizle veya yazarak** gerçek zamanlı kontrol etmenizi sağlayan; **Google Gemini Multimodal Live API**, **Yerli ve Türkçe Modeller (TÜBİTAK BİLGEM BİLGE-9B, YTÜ COSMOS, VNGRS Kumru-2B, Trendyol LLM, WiroAI, Turkcell, SSB EVREN)** ve **Yerel Görsel Yapay Zeka Modelleri (Ollama / LM Studio / vLLM — Qwen3-VL, Qwen2.5-VL, UI-TARS, Gemma 3)** ile çalışan Windows 10/11 masaüstü ajanıdır.
+
+---
+
+## v1.1.0 Yenilikleri — Yerli, Yerel ve Türkçe Model Ekosistemi
+
+- **🇹🇷 Yerli Hibrit Kip (`turkish_hybrid`):** Çoğu yerli ve Türkçe model metin/akıl yürütme odaklıdır. Hibrit kipte güçlü bir **Yerli/Türkçe Planlayıcı LLM** (ör. `BİLGE-9B`, `Turkish-Gemma-9b-T1`, `Kumru-2B`, `Trendyol-LLM-8B-T1` veya **SSB EVREN** API'si) görevi Türkçe planlar; ekranda tıklama gerektiğinde yerel görsel modele (`Qwen3-VL`, `Qwen2.5-VL`, `UI-TARS`) koordinat buldurarak masaüstünü hassasça yönetir.
+- **🏛 Doğrulanmış Yerli & Yerel Model Kataloğu + Tek Tıkla Ollama İndirme:** Ayarlar → **🇹🇷 Yerli & Türkçe** sekmesinden VRAM gereksinimlerini görüp modelleri tek tıkla planlayıcıya atayabilir, indirme komutunu kopyalayabilir veya **`⬇ Ollama ile İndir`** ile ilerleme çubuğu eşliğinde doğrudan bilgisayarınıza kurabilirsiniz.
+- **🇹🇷 SSB EVREN Milli AI API Desteği:** `https://evren-llmapi.ssyz.org.tr/v1` ön ayarı ve güvenli API anahtarı alanları ile e-Devlet/EVREN çıkarım anahtarınızı doğrudan bağlayabilirsiniz (`vLLM`, `LM Studio`, `Ollama`, `llama.cpp` ön ayarlarıyla birlikte).
+- **⚡ Sıfır Gecikmeli Türkçe Hızlı Komut Yönlendirici (<5ms):** *"yeni sekme aç"*, *"dosya gezginini aç"*, *"ayarları aç"*, *"kopyala"*, *"yapıştır"*, *"aşağı kaydır"*, *"ekranı kilitle"* gibi tekil komutlar modele gitmeden anında çalışır (`İ`/`I` Türkçe büyük-küçük harf uyumlu; çok adımlı cümleleri modele bırakır).
+- **🧠 `<think>` / `<düşünce>` & Türkçe JSON Ayrıştırıcı:** Düşünme bloklu modellerin (`Turkish-Gemma-9b-T1`, `Trendyol-LLM-8B-T1`, `Qwen3-VL`) çıktıları güvenle temizlenir; Türkçe JSON anahtarları/eylem adları ve `Qwen3-VL` `computer_use` araç çağrıları otomatik çözümlenir. Görüntüsüz bir model `Yerel Model` kipinde seçilirse HTTP 400/422 sonrası otomatik metin/klavye kipine geçer.
+- **🎙 Gelişmiş Türkçe Ses (STT & TTS):**
+  - **STT:** Türkçe optimize `ogulcanakca/faster-whisper-small-tr`, `altintasutku/whisper-large-v3-turkish-ct2-int8` ön ayarları, Türkçe komut ipucu (*initial prompt*) ve sessizlik halüsinasyon filtresi.
+  - **TTS:** Doğal **`Edge Neural Türkçe`** (`Emel`/`Ahmet` — kesilebilir Windows MCI oynatma ve çevrimdışı otomatik geri dönüş), tek tıkla **`Türkçe Piper ONNX`** indirici (`Cem High` / `DFKI Medium`) ve **Windows SAPI5 (`pyttsx3`)**.
+- **🔄 Tek Tıkla Windows Güncelleyici (`update_windows.bat`):** GitHub üzerinden yeni sürümleri otomatik çeker ve paketleri günceller.
 
 ---
 
 ## Öne Çıkan Özellikler
 
-- **⚡ Gemini Multimodal Live API (Gerçek Zamanlı Ses + Canlı Ekran Akışı)**
-  - Klasik yavaş ekran görüntüsü döngüleri yerine ekranınızdaki değişimleri canlı akış olarak izler ve mikrofonunuzu gerçek zamanlı dinler.
-  - Konuşurken sözünüzü bitirmeden aksiyon almaya başlayabilir; fikrinizi değiştirdiğinizde konuşmaya devam ederek veya yazarak anında yönlendirebilirsiniz (*Mid-Action Interrupt & Steer*).
-- **🖥 Yerel Görsel Model Desteği (Ollama & LM Studio)**
-  - İnternetsiz veya kendi ekran kartınızda çalışmak için **Ollama** (`http://localhost:11434/v1`) ve **LM Studio** (`http://localhost:1234/v1`) ile tam uyumludur.
-  - `Qwen2.5-VL` / `Qwen3-VL`, `ByteDance UI-TARS`, `Gemma 3`, `Llama 3.2 Vision` modellerinin hem JSON hem de UI-TARS koordinat çıktıları otomatik çözümlenir.
-  - Ayarlar menüsündeki **"🔍 Modelleri Tara"** butonu bilgisayarınızda yüklü yerel modelleri tek tıkla bulur.
-- **🎙 Tamamen Çevrimdışı Ses Desteği (Faster-Whisper STT + Yerel TTS)**
-  - Yerel model veya Gemini Vision modundayken mikrofonu açtığınızda yerleşik VAD (Ses Etkinliği Algılama) ve **Faster-Whisper** ile konuşmalarınız tamamen çevrimdışı Türkçe metne çevrilir; yanıtlar **Windows SAPI5 (`pyttsx3`)** veya **Piper Neural TTS** ile seslendirilir.
-- **🎯 Windows Tıklama-Geçirgen (Click-Through) Ekran Çizim Katmanı**
-  - Tam ekran şeffaf `WS_EX_TRANSPARENT | WS_EX_LAYERED` katmanı sayesinde Skydive nereye tıkladığını, nereyi sürüklediğini veya size hangi butonu gösterdiğini ekran üzerinde parlayan halkalar, vurgu kutuları ve oklarla çizer; tıklamalarınızı asla engellemez.
-  - **Windows 10/11 Per-Monitor DPI V2** desteği sayesinde `%125`, `%150`, `%200` ölçekli dizüstü ve 4K ekranlarda piksel kayması yaşanmaz.
-- **🛡 Güvenlik ve İnsan Devralma (Human-in-the-Loop)**
-  - **Fareyi Oynat = Kontrolü Devral:** Skydive çalışırken fiziksel farenizi hareket ettirdiğiniz anda otomatik duraklar (*"🤚 Kontrol Sizde"*); fareyi bıraktığınızda kaldığı yerden yeni ekran durumuna göre devam eder.
-  - **Çift `Esc` Acil Durdurma (`Esc × 2`):** Herhangi bir uygulamadayken saniye içinde iki kez `Esc` tuşuna basarak tüm aksiyonları ve sesi anında durdurabilirsiniz.
-  - **Kritik İşlem Onayı:** Silme, ödeme, biçimlendirme gibi kritik adımlarda yüzen HUD barı üzerinde **`[✓ Onayla]` / `[✕ İptal Et]`** onayı ister.
+- **⚡ Gemini Multimodal Live API:** Mikrofonunuzu ve ekran değişimlerini canlı akış olarak izler; konuşurken aksiyon almaya başlayabilir ve araya girip (*barge-in*) yönlendirebilirsiniz.
+- **🎯 Windows Tıklama-Geçirgen (Click-Through) Çizim Katmanı:** `WS_EX_TRANSPARENT | WS_EX_LAYERED` ve Per-Monitor DPI V2 ile tıklamalarınızı engellemeden halkalar, oklar ve vurgu kutuları çizer.
+- **🛡 Güvenlik ve İnsan Devralma (Human-in-the-Loop):** Fiziksel farenizi oynattığınızda kontrol anında size geçer; **`Esc × 2`** her şeyi anında durdurur; kritik işlemlerde HUD üzerinde **`[✓ Onayla] / [✕ İptal Et]`** ister.
 
 ---
 
-## Windows 10 / 11 Hızlı Kurulum
+## Windows 10 / 11 Kurulum & Güncelleme
 
-1. Bilgisayarınızda **Python 3.10 – 3.13** kurulu olduğundan emin olun ([python.org](https://www.python.org/downloads/)).
-2. Proje klasöründeki **`install_windows.bat`** dosyasına çift tıklayın. (Sanal ortamı oluşturur ve `PySide6`, `google-genai`, `faster-whisper`, `mss` dahil tüm paketleri otomatik kurar.)
-3. Başlatmak için **`run_skydive.bat`** dosyasına çift tıklayın! (Hata ayıklama konsoluyla açmak isterseniz `run_skydive.bat --debug` komutunu kullanabilirsiniz.)
-
-### Manuel Kurulum (Terminal / PowerShell)
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\activate
-pip install -r requirements.txt
-python main.py
-```
-
----
-
-## Mod Yapılandırması
-
-### 1. Gemini Live & Gemini Vision Modu
-1. [Google AI Studio](https://aistudio.google.com/apikey) üzerinden bir API anahtarı alın.
-2. Yüzen Skydive barındaki **⚙ (Ayarlar)** butonuna tıklayıp **Gemini API Anahtarı** alanına yapıştırın (veya `.env` dosyasına `GEMINI_API_KEY=...` olarak ekleyin).
-3. Bar üzerinden **`⚡ Gemini Live`** modunu seçip **`🎙 Ses`** butonuna basarak doğrudan konuşmaya başlayın!
-
-### 2. Yerel Model Modu (Ollama veya LM Studio)
-1. [Ollama](https://ollama.com/) kurun ve görsel yetenekli bir model indirin:
+### Yeni Kurulum
+1. GitHub'dan indirin veya klonlayın:
    ```powershell
-   ollama pull qwen2.5vl:7b
-   # veya Gemma 3 / UI-TARS:
-   ollama pull gemma3:12b
+   git clone https://github.com/coderyemre/skydive-ai.git
+   cd skydive-ai
    ```
-2. Skydive **⚙ Ayarlar → 🖥 Yerel Model** sekmesine gelip **`🔍 Modelleri Tara`** butonuna tıklayın ve modelinizi seçin.
-3. Yüzen bardan **`🖥 Yerel Model`** modunu seçin. İster yazarak, isterseniz **`🎙 Ses`** butonuna basarak (Faster-Whisper çevrimdışı ses tanıma ile) bilgisayarınızı tamamen yerel yapay zekayla yönetin!
+2. **`install_windows.bat`** dosyasına çift tıklayın (sanal ortamı ve `PySide6`, `google-genai`, `edge-tts`, `faster-whisper` dahil tüm paketleri kurar).
+3. **`run_skydive.bat`** dosyasına çift tıklayarak başlatın (`run_skydive.bat --debug` ile ayrıntılı günlük, `--silent` ile konsolsuz açılış).
+
+### Mevcut Kurulumu Güncelleme (v1.0.0 → v1.1.0)
+- GitHub üzerinden klonladıysanız **`update_windows.bat`** dosyasına çift tıklamanız yeterlidir (`git pull --ff-only origin main` + bağımlılık güncellemesi yapar).
+- ZIP ile kullanıyorsanız GitHub **Releases** sayfasındaki `skydive-windows-v1.1.0.zip` arşivini klasörün üzerine çıkartıp `install_windows.bat` çalıştırabilirsiniz.
+
+---
+
+## Yerli / Yerel Modeller Rehberi
+
+| Model / Platform | Tür | Min. VRAM | Önerilen Kullanım |
+| :--- | :--- | :--- | :--- |
+| **TÜBİTAK BİLGEM — BİLGE-9B Talimat** | Yerli LLM (GGUF) | ~6.0 GB | Yerli Hibrit Planlayıcı |
+| **YTÜ COSMOS — Turkish-Gemma-9b-T1** | Yerli Akıl Yürütme | ~5.8 GB | Yerli Hibrit Planlayıcı |
+| **VNGRS — Kumru-2B** | Yerli Hafif LLM | ~1.5 GB | Düşük donanım Türkçe asistan |
+| **Trendyol-LLM-8B-T1 / Asure-12B** | Yerli LLM | ~5.2–7.5 GB | Yerli Hibrit Planlayıcı |
+| **Trendyol-Vision-Flash** | Yerli VLM (vLLM/LM Studio) | ~6.0 GB | Görsel analiz |
+| **SSB EVREN (`evren-llmapi.ssyz.org.tr/v1`)** | Milli AI API (Türkiye) | Bulut (TR) | Planlayıcı / API |
+| **Qwen3-VL 8B / 4B & Qwen2.5-VL 7B** | Yerel VLM (Ollama) | ~3.2–6.0 GB | Ekran okuma & tıklama (VLM) |
+| **UI-TARS 7B** | Yerel GUI VLM | ~5.5 GB | Masaüstü öğe konumlandırma |
 
 ---
 
@@ -77,28 +74,32 @@ python main.py
 ```text
 skydive/
 ├── main.py                         # Windows Per-Monitor V2 DPI başlatıcı ve giriş noktası
-├── install_windows.bat             # Tek tıkla Windows kurulum betiği
-├── run_skydive.bat                 # Konsolsuz (pythonw) temiz masaüstü başlatıcı
+├── install_windows.bat             # Tek tıkla Windows kurulum betiği (ASCII/CRLF)
+├── update_windows.bat              # Tek tıkla GitHub güncelleyici (ASCII/CRLF)
+├── run_skydive.bat                 # Başlatıcı (--debug / --silent)
 └── skydive/
     ├── config.py                   # ~/.skydive/config.json ve .env yapılandırma yöneticisi
     ├── models/actions.py           # 0-1000 / piksel koordinat çözücü, aksiyon ve risk modelleri
-    ├── platform/win32_utils.py     # Win32 DPI V2, WS_EX_TRANSPARENT click-through katman API'leri
-    ├── vision/screen_capture.py    # Thread-safe mss ekran yakalama ve algısal kare farkı (frame diff)
+    ├── platform/win32_utils.py     # Win32 DPI V2, click-through overlay ve aktif pencere başlığı
+    ├── vision/screen_capture.py    # Thread-safe mss ekran yakalama ve frame-diff
     ├── control/
-    │   ├── input_controller.py     # Yumuşak (cubic ease-out) imleç ve Türkçe Unicode klavye/pano girişi
-    │   └── safety_monitor.py       # Fiziksel fare devralma algılayıcı ve global çift Esc kancası
+    │   ├── input_controller.py     # Yumuşak imleç ve Türkçe Unicode klavye/pano girişi
+    │   ├── safety_monitor.py       # Fare devralma algılayıcı ve global çift Esc kancası
+    │   └── turkish_commands.py     # Sıfır gecikmeli Türkçe hızlı komut yönlendiricisi
     ├── audio/
-    │   ├── audio_io.py             # Tam çift yönlü 16kHz mikrofon / 24kHz hoparlör PCM akışı
-    │   └── local_voice.py          # Çevrimdışı VAD + Faster-Whisper STT ve yerel SAPI5/Piper TTS
+    │   ├── audio_io.py             # Tam çift yönlü 16kHz / 24kHz PCM akışı
+    │   └── local_voice.py          # Faster-Whisper TR + halüsinasyon filtresi, Edge/Piper/SAPI5 TTS
     ├── providers/
-    │   ├── gemini_live.py          # Gemini Multimodal Live API çift yönlü ses + ekran video akışı
+    │   ├── model_catalog.py        # Doğrulanmış Yerli, Türkçe, VLM ve Türkçe ses kataloğu
+    │   ├── gemini_live.py          # Gemini Multimodal Live API çift yönlü akış
     │   ├── gemini_vision.py        # Hızlı Gemini Vision bilgisayar kullanım döngüsü
-    │   ├── local_vlm.py            # Ollama / LM Studio yerel VLM istemcisi ve model tarayıcı
-    │   └── action_parser.py        # Evrensel JSON, OpenAI tool ve UI-TARS / Qwen-VL DSL ayrıştırıcı
-    ├── core/orchestrator.py        # Asenkron olay döngüsü ile PySide6 sinyal orkestratörü
+    │   ├── local_vlm.py            # Yerel VLM + Ollama akışlı indirme + metin fallback
+    │   ├── turkish_hybrid.py       # Yerli/Türkçe Planlayıcı LLM + Yerel VLM konumlandırıcı
+    │   └── action_parser.py        # <think> temizleyici, Türkçe JSON, Qwen3-VL computer_use & DSL
+    ├── core/orchestrator.py        # Asenkron olay döngüsü ve PySide6 sinyal orkestratörü
     └── ui/
-        ├── hud_window.py           # Yüzen cam efektli Skydive kontrol barı ve sistem tepsisi
-        ├── annotation_overlay.py   # Tam ekran şeffaf tıklama-geçirgen çizim/vurgu katmanı
+        ├── hud_window.py           # Yüzen cam efektli Skydive HUD barı ve sistem tepsisi
+        ├── annotation_overlay.py   # Tıklama-geçirgen şeffaf çizim/vurgu katmanı
         ├── waveform_widget.py      # Canlı ses genliği ve ajan durumu dalga animasyonu
-        └── settings_dialog.py      # 4 sekmeli detaylı ayarlar penceresi
+        └── settings_dialog.py      # 5 sekmeli ayarlar, model kataloğu ve indiriciler
 ```
