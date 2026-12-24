@@ -114,6 +114,7 @@ class SkydiveHUD(QWidget):
         self.mode_combo.addItem("⚡ Gemini Live", ProviderMode.GEMINI_LIVE.value)
         self.mode_combo.addItem("💬 Live Sohbet", ProviderMode.GEMINI_LIVE_CHAT.value)
         self.mode_combo.addItem("👁 Gemini Vision", ProviderMode.GEMINI_VISION.value)
+        self.mode_combo.addItem("🇹🇷 Yerli Hibrit", ProviderMode.TURKISH_HYBRID.value)
         self.mode_combo.addItem("🖥 Yerel Model", ProviderMode.LOCAL_VLM.value)
         idx = self.mode_combo.findData(self.orchestrator.config.provider.value)
         if idx >= 0:

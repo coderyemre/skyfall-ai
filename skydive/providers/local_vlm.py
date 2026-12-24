@@ -1,48 +1,76 @@
-"""Local VLM provider supporting Ollama, LM Studio, and OpenAI-compatible Vision endpoints."""
+"""Local VLM provider supporting Ollama, LM Studio, vLLM, llama.cpp, and SSB EVREN endpoints."""
 
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Awaitable, Callable
+import json
+from typing import Any, Awaitable, Callable, Optional
 
 import httpx
 
 from skydive.config import SkydiveConfig
 from skydive.models.actions import ActionType, DesktopAction
+from skydive.platform.win32_utils import get_active_window_title
 from skydive.providers.action_parser import parse_vlm_response
 from skydive.providers.base import build_desktop_system_prompt
 from skydive.providers.rate_limiter import compute_inter_action_delay
 from skydive.vision.screen_capture import CapturedFrame, ScreenCapturer
 
 
-async def discover_local_models(base_url: str, timeout: float = 3.0) -> list[str]:
-    """Auto-detect installed models from Ollama (/api/tags) or LM Studio/vLLM (/v1/models)."""
+def _root_server_url(base_url: str) -> str:
     cleaned = base_url.strip().rstrip("/")
-    root_url = cleaned[:-3] if cleaned.endswith("/v1") else cleaned
+    if cleaned.endswith("/chat/completions"):
+        cleaned = cleaned[: -len("/chat/completions")]
+    if cleaned.endswith("/v1"):
+        cleaned = cleaned[:-3]
+    return cleaned.rstrip("/")
+
+
+def chat_completions_url(base_url: str) -> str:
+    base = base_url.strip().rstrip("/")
+    if base.endswith("/chat/completions"):
+        return base
+    if base.endswith("/v1"):
+        return f"{base}/chat/completions"
+    return f"{base}/v1/chat/completions"
+
+
+async def discover_local_models(
+    base_url: str,
+    api_key: str = "",
+    timeout: float = 4.0,
+) -> list[str]:
+    """Auto-detect installed models from Ollama (/api/tags) or LM Studio/vLLM/EVREN (/v1/models)."""
+    cleaned = base_url.strip().rstrip("/")
+    root_url = _root_server_url(cleaned)
     discovered: list[str] = []
 
+    headers: dict[str, str] = {}
+    if api_key and api_key.strip():
+        headers["Authorization"] = f"Bearer {api_key.strip()}"
+
     async with httpx.AsyncClient(timeout=timeout) as client:
-        # 1. OpenAI-compatible /v1/models (works for Ollama >=0.1.24, LM Studio, vLLM, llama.cpp)
+        # 1. OpenAI-compatible /v1/models (Ollama, LM Studio, vLLM, llama.cpp, SSB EVREN)
         for url in (f"{root_url}/v1/models", f"{cleaned}/models"):
             try:
-                resp = await client.get(url)
+                resp = await client.get(url, headers=headers)
                 if resp.status_code == 200:
                     payload = resp.json()
                     for item in payload.get("data", []):
                         mid = item.get("id")
-                        if mid and mid not in discovered:
+                        if mid and str(mid) not in discovered:
                             discovered.append(str(mid))
             except Exception:
                 pass
 
         # 2. Ollama native /api/tags fallback
         try:
-            resp = await client.get(f"{root_url}/api/tags")
+            resp = await client.get(f"{root_url}/api/tags", headers=headers)
             if resp.status_code == 200:
                 payload = resp.json()
                 for item in payload.get("models", []):
                     name = item.get("name")
-                    if name and name not in discovered:
+                    if name and str(name) not in discovered:
                         discovered.append(str(name))
         except Exception:
             pass
@@ -50,8 +78,110 @@ async def discover_local_models(base_url: str, timeout: float = 3.0) -> list[str
     return discovered
 
 
+async def pull_ollama_model(
+    base_url: str,
+    model_tag: str,
+    on_progress: Callable[[str, int], None],
+    cancel_check: Optional[Callable[[], bool]] = None,
+) -> bool:
+    """Stream-download a model into local Ollama via POST /api/pull with Turkish progress updates."""
+    tag = model_tag.strip()
+    if not tag:
+        on_progress("Geçersiz model etiketi.", 0)
+        return False
+
+    pull_url = f"{_root_server_url(base_url)}/api/pull"
+    on_progress(f"Ollama'dan '{tag}' indiriliyor...", 0)
+
+    status_tr_map = {
+        "pulling manifest": "Model bildirimi alınıyor",
+        "verifying sha256 digest": "Dosya bütünlüğü doğrulanıyor (SHA-256)",
+        "writing manifest": "Model kaydı yazılıyor",
+        "removing any unused layers": "Kullanılmayan katmanlar temizleniyor",
+        "success": "İndirme başarıyla tamamlandı!",
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=None) as client:
+            async with client.stream(
+                "POST",
+                pull_url,
+                json={"name": tag, "stream": True},
+            ) as resp:
+                if resp.status_code >= 400:
+                    body = (await resp.aread()).decode("utf-8", errors="replace")
+                    on_progress(f"Ollama indirme hatası ({resp.status_code}): {body[:160]}", 0)
+                    return False
+
+                last_pct = 0
+                async for line in resp.aiter_lines():
+                    if cancel_check and cancel_check():
+                        on_progress("İndirme kullanıcı tarafından iptal edildi.", last_pct)
+                        return False
+                    if not line.strip():
+                        continue
+                    try:
+                        event = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+
+                    if event.get("error"):
+                        on_progress(f"İndirme hatası: {event['error']}", last_pct)
+                        return False
+
+                    raw_status = str(event.get("status") or "").strip()
+                    lower_status = raw_status.lower()
+                    label = status_tr_map.get(lower_status, raw_status or "İndiriliyor...")
+
+                    completed = event.get("completed")
+                    total = event.get("total")
+                    if isinstance(completed, (int, float)) and isinstance(total, (int, float)) and total > 0:
+                        pct = max(0, min(100, int((completed / total) * 100)))
+                        last_pct = pct
+                        mb_done = completed / (1024 * 1024)
+                        mb_total = total / (1024 * 1024)
+                        on_progress(
+                            f"{label} ({mb_done:.0f} / {mb_total:.0f} MB — %{pct})",
+                            pct,
+                        )
+                    elif lower_status == "success":
+                        on_progress(f"✅ '{tag}' kuruldu ve kullanıma hazır!", 100)
+                        return True
+                    else:
+                        on_progress(label, last_pct)
+
+        on_progress(f"✅ '{tag}' kuruldu ve kullanıma hazır!", 100)
+        return True
+    except httpx.ConnectError:
+        on_progress(
+            "Ollama sunucusuna bağlanılamadı (localhost:11434). Lütfen Ollama'nın açık olduğundan emin olun.",
+            0,
+        )
+        return False
+    except Exception as exc:
+        on_progress(f"İndirme sırasında hata: {exc}", 0)
+        return False
+
+
+def _is_vision_unsupported_error(status_code: int, body_text: str) -> bool:
+    if status_code not in (400, 422):
+        return False
+    low = body_text.lower()
+    tokens = (
+        "vision",
+        "image",
+        "multimodal",
+        "does not support image",
+        "image_url",
+        "content must be a string",
+        "not a vision model",
+        "mmproj",
+    )
+    return any(tok in low for tok in tokens)
+
+
 class LocalVLMProvider:
-    """Runs desktop control loops against local vision models (Qwen-VL, UI-TARS, Gemma 3, Llama-Vision)."""
+    """Runs desktop control loops against local vision models (Qwen3-VL, Qwen2.5-VL, UI-TARS, Gemma 3)."""
 
     def __init__(
         self,
@@ -77,12 +207,7 @@ class LocalVLMProvider:
         self._stop_requested = True
 
     def _chat_completions_url(self) -> str:
-        base = self.config.local_base_url.strip().rstrip("/")
-        if base.endswith("/chat/completions"):
-            return base
-        if base.endswith("/v1"):
-            return f"{base}/chat/completions"
-        return f"{base}/v1/chat/completions"
+        return chat_completions_url(self.config.local_base_url)
 
     async def run_task(self, instruction: str) -> None:
         self._stop_requested = False
@@ -99,10 +224,11 @@ class LocalVLMProvider:
         step_history: list[str] = []
         current_goal = instruction.strip()
         task_blueprint = ""
+        text_only_mode = False
 
         headers = {
             "Content-Type": "application/json",
-            "Authorization": f"Bearer {self.config.local_api_key or 'ollama'}",
+            "Authorization": f"Bearer {(self.config.local_api_key or 'ollama').strip()}",
         }
 
         async with httpx.AsyncClient(timeout=90.0) as client:
@@ -121,6 +247,8 @@ class LocalVLMProvider:
 
                 frame: CapturedFrame = await asyncio.to_thread(self.capturer.capture)
                 b64_img = frame.base64_jpeg
+                active_title = get_active_window_title()
+                win_line = f"Aktif Pencere: {active_title}\n" if active_title else ""
 
                 recent_steps_str = (
                     "\nÖnceki adımlar:\n" + "\n".join(step_history[-8:])
@@ -139,36 +267,73 @@ class LocalVLMProvider:
                 )
                 user_text = (
                     f"Kullanıcı Görevi: {current_goal}\n"
+                    f"{win_line}"
                     f"Adım: {step}/{self.config.max_agent_steps} "
                     f"(Görüntü boyutu: {frame.bounds.image_width}x{frame.bounds.image_height})."
                     f"{blueprint_str}"
                     f"{recent_steps_str}\n"
-                    f"{action_hint}"
+                )
+                if text_only_mode:
+                    user_text += (
+                        "Not: Bu model görüntü desteklemediği için metin/klavye kipindesin. "
+                        "Ekran tıklaması yerine klavye kısayolları (hotkey), press_key, type_text, scroll "
+                        "veya görev bittiyse done aksiyonlarını JSON formatında üret."
+                    )
+                else:
+                    user_text += action_hint
+
+                if self.config.local_disable_thinking:
+                    user_text += " /no_think"
+
+                user_content: Any = (
+                    user_text
+                    if text_only_mode
+                    else [
+                        {"type": "text", "text": user_text},
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": f"data:image/jpeg;base64,{b64_img}"},
+                        },
+                    ]
                 )
 
                 payload = {
                     "model": self.config.local_model,
                     "temperature": 0.1,
-                    "max_tokens": 2048 if saver else 512,
+                    "max_tokens": 2048 if saver else 1024,
                     "messages": [
                         {"role": "system", "content": sys_prompt},
-                        {
-                            "role": "user",
-                            "content": [
-                                {"type": "text", "text": user_text},
-                                {
-                                    "type": "image_url",
-                                    "image_url": {
-                                        "url": f"data:image/jpeg;base64,{b64_img}"
-                                    },
-                                },
-                            ],
-                        },
+                        {"role": "user", "content": user_content},
                     ],
                 }
 
                 try:
                     resp = await client.post(url, headers=headers, json=payload)
+                    if not text_only_mode and _is_vision_unsupported_error(resp.status_code, resp.text):
+                        text_only_mode = True
+                        self.on_transcript(
+                            "system",
+                            f"ℹ️ '{self.config.local_model}' görüntüsüz (metin) bir model olduğu için "
+                            "klavye/kısayol kipine geçildi. Görsel tıklama için '🇹🇷 Yerli Hibrit' modunu öneriyoruz.",
+                        )
+                        retry_payload = {
+                            "model": self.config.local_model,
+                            "temperature": 0.1,
+                            "max_tokens": 1024,
+                            "messages": [
+                                {"role": "system", "content": sys_prompt},
+                                {
+                                    "role": "user",
+                                    "content": (
+                                        user_text
+                                        + "\nNot: Bu model görüntü desteklemiyor; klavye kısayolları "
+                                        "(hotkey/press_key/type_text) veya done döndür."
+                                    ),
+                                },
+                            ],
+                        }
+                        resp = await client.post(url, headers=headers, json=retry_payload)
+
                     if resp.status_code >= 400:
                         self.on_error(
                             f"Yerel model sunucu hatası ({resp.status_code}): {resp.text[:240]}"
@@ -195,9 +360,7 @@ class LocalVLMProvider:
                 # Support native OpenAI tool_calls if local server returned them
                 tool_calls = msg.get("tool_calls") or []
                 if tool_calls:
-                    import json as _json
-
-                    raw_content = _json.dumps(
+                    raw_content = json.dumps(
                         [tc.get("function", {}) for tc in tool_calls],
                         ensure_ascii=False,
                     )
@@ -229,6 +392,8 @@ class LocalVLMProvider:
                     status_str = result.get("status", "ok")
                     step_history.append(
                         f"- Adım {step}.{idx + 1}: {action.summary_tr()} ({status_str})"
+                        if total_in_batch > 1
+                        else f"- Adım {step}: {action.summary_tr()} ({status_str})"
                     )
 
                     if action.action in (ActionType.DONE, ActionType.ASK_USER):

@@ -78,8 +78,15 @@ def test_pyside6_hud_overlay_and_confirmation_flow() -> None:
     app.processEvents()
     assert not hud.confirm_banner.isVisible()
 
-    # Test SettingsDialog instantiation
+    # Verify TURKISH_HYBRID appears in mode selector
+    assert hud.mode_combo.findData(ProviderMode.TURKISH_HYBRID.value) >= 0
+
+    # Test SettingsDialog instantiation and 5 tabs
     dlg = SettingsDialog(cfg, orch.capturer, hud)
+    from PySide6.QtWidgets import QTabWidget
+
+    tabs = dlg.findChild(QTabWidget)
+    assert tabs is not None and tabs.count() == 5
     assert dlg.result_config().local_model == "qwen2.5vl:7b"
     dlg.close()
 
