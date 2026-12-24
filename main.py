@@ -13,7 +13,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--provider",
-        choices=["gemini_live", "gemini_vision", "local_vlm"],
+        choices=["gemini_live", "gemini_live_chat", "gemini_vision", "local_vlm"],
         help="Başlangıç sağlayıcı modunu seçin",
     )
     parser.add_argument(
@@ -41,18 +41,41 @@ def main(argv: list[str] | None = None) -> int:
 
     enable_windows_dpi_awareness()
 
+    if sys.platform == "win32" and not args.debug:
+        try:
+            import ctypes
+
+            console_hwnd = ctypes.windll.kernel32.GetConsoleWindow()
+            if console_hwnd:
+                ctypes.windll.user32.ShowWindow(console_hwnd, 6)  # SW_MINIMIZE
+        except Exception:
+            pass
+
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication
 
     from skydive.config import ProviderMode, SkydiveConfig
     from skydive.core.orchestrator import SkydiveOrchestrator
     from skydive.ui.hud_window import SkydiveHUD
+    from skydive.ui.theme import create_skydive_icon
+
+    # Ensure Windows taskbar displays Skydive's custom logo instead of generic python.exe icon
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+                "SkydiveAI.DesktopAgent"
+            )
+        except Exception:
+            pass
 
     QApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )
     app = QApplication(sys.argv)
     app.setApplicationName("Skydive AI")
+    app.setWindowIcon(create_skydive_icon())
     app.setQuitOnLastWindowClosed(False)
 
     cfg = SkydiveConfig.load()

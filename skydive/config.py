@@ -20,6 +20,7 @@ except ImportError:
 
 class ProviderMode(str, Enum):
     GEMINI_LIVE = "gemini_live"
+    GEMINI_LIVE_CHAT = "gemini_live_chat"
     GEMINI_VISION = "gemini_vision"
     LOCAL_VLM = "local_vlm"
 
@@ -65,17 +66,44 @@ class SkydiveConfig(BaseModel):
     gemini_live_model: str = Field(
         default_factory=lambda: os.getenv(
             "SKYDIVE_GEMINI_LIVE_MODEL",
-            "gemini-2.5-flash-native-audio-preview-12-2025",
+            "gemini-4-live",
         )
     )
     gemini_vision_model: str = Field(
         default_factory=lambda: os.getenv(
             "SKYDIVE_GEMINI_VISION_MODEL",
-            "gemini-2.5-flash",
+            "gemini-3.5-flash-lite",
         )
     )
     gemini_voice: str = "Aoede"
     live_screen_fps: float = 1.5
+
+    # Gemini 4 Live Maximum Performance Mode (Full HD high-FPS stream, background reasoning, proactive video)
+    live_max_performance_mode: bool = Field(
+        default_factory=lambda: os.getenv("SKYDIVE_LIVE_MAX_PERF", "false")
+        .strip()
+        .lower()
+        in ("1", "true", "yes", "on")
+    )
+    live_thinking_level: str = Field(
+        default_factory=lambda: os.getenv("SKYDIVE_LIVE_THINKING_LEVEL", "medium")
+        .strip()
+        .lower()
+        or "medium"
+    )
+
+    # Request Saver Mode (Multi-action batch planning + 15 RPM quota protection)
+    request_saver_mode: bool = Field(
+        default_factory=lambda: os.getenv("SKYDIVE_REQUEST_SAVER", "false")
+        .strip()
+        .lower()
+        in ("1", "true", "yes", "on")
+    )
+    request_saver_rpm_limit: int = Field(
+        default_factory=lambda: max(
+            3, min(60, int(os.getenv("SKYDIVE_RPM_LIMIT", "14")))
+        )
+    )
 
     # Local Model Settings (Ollama / LM Studio / vLLM)
     local_base_url: str = Field(

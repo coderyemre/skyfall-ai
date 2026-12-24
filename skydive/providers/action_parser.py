@@ -31,31 +31,61 @@ def _infer_coordinate_space(
     return "norm_1000"
 
 
-def _extract_json_candidates(raw: str) -> list[dict[str, Any]]:
-    """Extract JSON objects from markdown code blocks or raw text."""
+def _extract_json_candidates(raw: str) -> tuple[str, list[dict[str, Any]]]:
+    """Extract optional top-level plan text and action JSON objects from markdown or raw text."""
     results: list[dict[str, Any]] = []
+    plan_notes: list[str] = []
+
+    def _ingest(parsed: Any) -> None:
+        if isinstance(parsed, dict):
+            # Unwrap Request Saver {"plan": "...", "actions": [...]} envelope
+            if isinstance(parsed.get("actions"), list):
+                p = str(parsed.get("plan") or parsed.get("plan_and_content") or parsed.get("thought") or "").strip()
+                if p:
+                    plan_notes.append(p)
+                for item in parsed["actions"]:
+                    if isinstance(item, dict):
+                        results.append(item)
+            elif "action" in parsed or "name" in parsed or "tool" in parsed:
+                results.append(parsed)
+        elif isinstance(parsed, list):
+            for item in parsed:
+                _ingest(item)
 
     # 1. Markdown ```json ... ``` blocks
     for match in re.finditer(r"```(?:json)?\s*(\{.*?\}|\[.*?\])\s*```", raw, flags=re.DOTALL):
         snippet = match.group(1)
         try:
-            parsed = json.loads(snippet)
-            if isinstance(parsed, dict):
-                results.append(parsed)
-            elif isinstance(parsed, list):
-                results.extend(x for x in parsed if isinstance(x, dict))
+            _ingest(json.loads(snippet))
         except Exception:
             pass
     if results:
-        return results
+        return ("\n".join(plan_notes).strip(), results)
 
-    # 2. Balanced brace scan across raw response
-    start_indices = [i for i, ch in enumerate(raw) if ch == "{"]
-    for start in start_indices:
+    # 2. Try direct full-string JSON parse (handles raw top-level `[...]` arrays cleanly)
+    stripped = raw.strip()
+    if (stripped.startswith("[") and stripped.endswith("]")) or (
+        stripped.startswith("{") and stripped.endswith("}")
+    ):
+        try:
+            _ingest(json.loads(stripped))
+            if results:
+                return ("\n".join(plan_notes).strip(), results)
+        except Exception:
+            pass
+
+    # 3. Non-overlapping balanced brace scan across raw response (extracts all sibling `{...}` objects)
+    cursor = 0
+    n = len(raw)
+    while cursor < n:
+        start = raw.find("{", cursor)
+        if start == -1:
+            break
         depth = 0
         in_str = False
         esc = False
-        for idx in range(start, len(raw)):
+        end_idx = -1
+        for idx in range(start, n):
             ch = raw[idx]
             if in_str:
                 if esc:
@@ -72,18 +102,18 @@ def _extract_json_candidates(raw: str) -> list[dict[str, Any]]:
             elif ch == "}":
                 depth -= 1
                 if depth == 0:
-                    candidate = raw[start : idx + 1]
-                    try:
-                        obj = json.loads(candidate)
-                        if isinstance(obj, dict) and ("action" in obj or "name" in obj):
-                            results.append(obj)
-                    except Exception:
-                        pass
+                    end_idx = idx
                     break
-        if results:
+        if end_idx == -1:
             break
+        candidate = raw[start : end_idx + 1]
+        try:
+            _ingest(json.loads(candidate))
+        except Exception:
+            pass
+        cursor = end_idx + 1
 
-    return results
+    return ("\n".join(plan_notes).strip(), results)
 
 
 def _parse_box_coords(box_str: str) -> Optional[tuple[float, float]]:
@@ -182,7 +212,7 @@ def parse_vlm_response(
         return [DesktopAction(action=ActionType.WAIT, duration_sec=0.8, label="Boş model yanıtı")]
 
     # 1. Try JSON extraction first
-    objs = _extract_json_candidates(raw_text)
+    plan_text, objs = _extract_json_candidates(raw_text)
     actions: list[DesktopAction] = []
     action_aliases = {
         "left_click": ActionType.CLICK,
@@ -190,11 +220,15 @@ def parse_vlm_response(
         "click_screen": ActionType.CLICK,
         "double": ActionType.DOUBLE_CLICK,
         "right": ActionType.RIGHT_CLICK,
+        "move_cursor": ActionType.MOVE,
+        "drag_screen": ActionType.DRAG,
         "type": ActionType.TYPE_TEXT,
         "write": ActionType.TYPE_TEXT,
         "key": ActionType.PRESS_KEY,
         "press_hotkey": ActionType.HOTKEY,
+        "scroll_screen": ActionType.SCROLL,
         "annotate_screen": ActionType.ANNOTATE,
+        "wait_seconds": ActionType.WAIT,
         "finish": ActionType.DONE,
         "finish_task": ActionType.DONE,
         "complete": ActionType.DONE,
@@ -203,7 +237,7 @@ def parse_vlm_response(
     for obj in objs:
         # Handle {"name": "...", "arguments": {...}} format from local tool-call models
         if "name" in obj and ("arguments" in obj or "args" in obj) and "action" not in obj:
-            from skydive.providers.base import tool_call_to_desktop_action
+            from skydive.providers.base import expand_gemini_tool_calls, tool_call_to_desktop_action
 
             raw_args = obj.get("arguments") or obj.get("args") or {}
             if isinstance(raw_args, str):
@@ -211,12 +245,24 @@ def parse_vlm_response(
                     raw_args = json.loads(raw_args)
                 except Exception:
                     raw_args = {}
+            if str(obj["name"]) == "execute_action_batch":
+                from types import SimpleNamespace
+
+                bp, pairs = expand_gemini_tool_calls([SimpleNamespace(name="execute_action_batch", args=raw_args)])
+                if bp and not plan_text:
+                    plan_text = bp
+                for _, sub_act in pairs:
+                    sub_act.coordinate_space = _infer_coordinate_space(
+                        [sub_act.x, sub_act.y, sub_act.end_x, sub_act.end_y], coord_fmt
+                    )
+                    actions.append(sub_act)
+                continue
             act = tool_call_to_desktop_action(str(obj["name"]), raw_args)
             act.coordinate_space = _infer_coordinate_space([act.x, act.y, act.end_x, act.end_y], coord_fmt)
             actions.append(act)
             continue
 
-        raw_act = str(obj.get("action", "done")).strip().lower()
+        raw_act = str(obj.get("action") or obj.get("tool") or "done").strip().lower()
         if raw_act in action_aliases:
             act_type = action_aliases[raw_act]
         else:
@@ -249,6 +295,7 @@ def parse_vlm_response(
         else:
             keys = None
 
+        raw_dur = obj.get("duration_sec") if obj.get("duration_sec") is not None else obj.get("seconds")
         actions.append(
             DesktopAction(
                 action=act_type,
@@ -258,14 +305,14 @@ def parse_vlm_response(
                 end_y=fey,
                 width=float(obj["width"]) if obj.get("width") is not None else None,
                 height=float(obj["height"]) if obj.get("height") is not None else None,
-                text=str(obj.get("text") or obj.get("summary") or "") or None,
+                text=str(obj.get("text") or obj.get("summary") or obj.get("question") or "") or None,
                 keys=keys,
                 press_enter=bool(obj.get("press_enter", False)),
                 clear_before_typing=bool(obj.get("clear_before_typing", False)),
                 scroll_dx=int(obj.get("scroll_dx", 0) or 0),
                 scroll_dy=int(obj.get("scroll_dy", -4 if act_type == ActionType.SCROLL else 0) or 0),
-                duration_sec=float(obj.get("duration_sec", 0.6) or 0.6),
-                label=str(obj.get("label") or ""),
+                duration_sec=float(raw_dur if raw_dur is not None else 0.6),
+                label=str(obj.get("label") or obj.get("reason") or ""),
                 thought=str(obj.get("thought") or ""),
                 requires_confirmation=bool(obj.get("requires_confirmation", False)),
                 coordinate_space=space,
@@ -273,6 +320,11 @@ def parse_vlm_response(
         )
 
     if actions:
+        if plan_text:
+            if actions[0].thought:
+                actions[0].thought = f"[Plan] {plan_text}\n{actions[0].thought}"
+            else:
+                actions[0].thought = f"[Plan] {plan_text}"
         return actions
 
     # 2. Try UI-TARS / Qwen-VL DSL format

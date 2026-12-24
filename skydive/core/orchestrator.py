@@ -102,6 +102,7 @@ class SkydiveOrchestrator(QObject):
         self._vision_provider: Optional[GeminiVisionProvider] = None
         self._local_provider: Optional[LocalVLMProvider] = None
         self._active_task: Optional[asyncio.Future] = None
+        self._shutdown_called = False
 
         self._takeover_resume_event: Optional[asyncio.Event] = None
         self._confirm_future: Optional[asyncio.Future] = None
@@ -122,7 +123,14 @@ class SkydiveOrchestrator(QObject):
     def start_services(self) -> None:
         self.safety_monitor.start()
 
+    def set_hud_hwnd(self, hwnd: Optional[int]) -> None:
+        """Register Skydive HUD window handle so agent mouse clicks pass straight through it."""
+        self.input_controller.set_protected_hwnd(hwnd)
+
     def shutdown(self) -> None:
+        if self._shutdown_called:
+            return
+        self._shutdown_called = True
         self.emergency_stop()
         self.safety_monitor.stop()
         self.offline_voice.stop()
@@ -155,7 +163,8 @@ class SkydiveOrchestrator(QObject):
         self.config.provider = mode
         self.config.save()
         labels = {
-            ProviderMode.GEMINI_LIVE: "Gemini Live (Ses + Ekran)",
+            ProviderMode.GEMINI_LIVE: "Gemini Live (Ses + Ekran Kontrolü)",
+            ProviderMode.GEMINI_LIVE_CHAT: "Live Sohbet (İzle & Konuş — Müdahalesiz)",
             ProviderMode.GEMINI_VISION: "Gemini Vision",
             ProviderMode.LOCAL_VLM: f"Yerel Model ({self.config.local_model})",
         }
@@ -174,7 +183,8 @@ class SkydiveOrchestrator(QObject):
             self.start_voice()
 
     def start_voice(self) -> None:
-        if self.config.provider == ProviderMode.GEMINI_LIVE:
+        if self.config.provider in (ProviderMode.GEMINI_LIVE, ProviderMode.GEMINI_LIVE_CHAT):
+            is_observer = self.config.provider == ProviderMode.GEMINI_LIVE_CHAT
             if not self.config.gemini_api_key.strip():
                 self.error_occurred.emit(
                     "Gemini Live için API anahtarı gerekli! Sağdaki ⚙ Ayarlar butonundan anahtarınızı girin "
@@ -185,9 +195,12 @@ class SkydiveOrchestrator(QObject):
                 return
             self.audio_io.start_speaker()
             self.mic_state_changed.emit(True)
-            self._set_status(AgentStatus.CONNECTING, "Gemini Live bağlanıyor...")
+            self._set_status(
+                AgentStatus.CONNECTING,
+                "Live Sohbet bağlanıyor..." if is_observer else "Gemini Live bağlanıyor...",
+            )
             self._active_task = asyncio.run_coroutine_threadsafe(
-                self._run_gemini_live_session(), self._loop
+                self._run_gemini_live_session(observer_only=is_observer), self._loop
             )
         else:
             # Offline Faster-Whisper VAD voice mode for Gemini Vision & Local Ollama/LM Studio!
@@ -212,7 +225,7 @@ class SkydiveOrchestrator(QObject):
 
     def _on_mic_chunk(self, pcm_bytes: bytes, level: float) -> None:
         self.audio_level_changed.emit(level)
-        if self.config.provider == ProviderMode.GEMINI_LIVE:
+        if self.config.provider in (ProviderMode.GEMINI_LIVE, ProviderMode.GEMINI_LIVE_CHAT):
             if self._live_provider and self._live_provider.is_running:
                 self._live_provider.push_mic_pcm(pcm_bytes)
         else:
@@ -249,7 +262,19 @@ class SkydiveOrchestrator(QObject):
         self.input_controller.reset_cancel()
         self._manual_paused = False
 
-        if self.config.provider == ProviderMode.LOCAL_VLM:
+        if self.config.provider == ProviderMode.GEMINI_LIVE_CHAT:
+            if not self.config.gemini_api_key.strip():
+                self.error_occurred.emit(
+                    "Live Sohbet için API anahtarı gerekli! Sağdaki ⚙ Ayarlar butonundan anahtarınızı girin."
+                )
+                return
+            self.audio_io.start_speaker()
+            self._set_status(AgentStatus.CONNECTING, "Live Sohbet bağlanıyor...")
+            self._active_task = asyncio.run_coroutine_threadsafe(
+                self._run_gemini_live_session(observer_only=True, initial_prompt=clean),
+                self._loop,
+            )
+        elif self.config.provider == ProviderMode.LOCAL_VLM:
             self._active_task = asyncio.run_coroutine_threadsafe(
                 self._run_local_vlm_task(clean), self._loop
             )
@@ -330,7 +355,11 @@ class SkydiveOrchestrator(QObject):
     # ------------------------------------------------------------------
     # Provider Execution Coroutines
     # ------------------------------------------------------------------
-    async def _run_gemini_live_session(self) -> None:
+    async def _run_gemini_live_session(
+        self,
+        observer_only: bool = False,
+        initial_prompt: Optional[str] = None,
+    ) -> None:
         self._takeover_resume_event = asyncio.Event()
         self._takeover_resume_event.set()
 
@@ -342,10 +371,26 @@ class SkydiveOrchestrator(QObject):
             on_interrupted=self.audio_io.flush_speaker,
             on_transcript=lambda role, txt: self.transcript_added.emit(role, txt),
             on_error=lambda err: self.error_occurred.emit(err),
+            on_status=lambda detail: self._set_status(AgentStatus.LISTENING, detail),
+            observer_only=observer_only,
         )
-        self._set_status(AgentStatus.LISTENING, "Gemini Live Aktif — Konuşun veya yazın")
+        if observer_only:
+            initial_live_detail = (
+                "💬 Live Sohbet (Müdahalesiz — Full HD • Proaktif)..."
+                if self.config.live_max_performance_mode
+                else "💬 Live Sohbet (Müdahalesiz — İzle & Konuş)..."
+            )
+        elif self.config.live_max_performance_mode:
+            initial_live_detail = "🔥 Gemini 4 Live Maksimum Performans (Full HD • 3+ FPS • Proaktif)..."
+        else:
+            initial_live_detail = "Gemini Live Aktif — Konuşun veya yazın"
+        self._set_status(AgentStatus.LISTENING, initial_live_detail)
         try:
-            await self._live_provider.run_session()
+            await self._live_provider.run_session(initial_prompt=initial_prompt)
+        except Exception as exc:
+            err_msg = f"Gemini Live oturumu beklenmedik hata verdi: {exc}"
+            self._set_status(AgentStatus.ERROR, err_msg)
+            self.error_occurred.emit(err_msg)
         finally:
             self._live_provider = None
             self.safety_monitor.set_agent_executing(False)
@@ -353,7 +398,8 @@ class SkydiveOrchestrator(QObject):
                 self.audio_io.stop_microphone()
                 self.mic_state_changed.emit(False)
             self.audio_io.stop_speaker()
-            self._set_status(AgentStatus.IDLE, "Hazır")
+            if self._status != AgentStatus.ERROR:
+                self._set_status(AgentStatus.IDLE, "Hazır")
 
     async def _run_gemini_vision_task(self, instruction: str) -> None:
         self._takeover_resume_event = asyncio.Event()
@@ -370,17 +416,27 @@ class SkydiveOrchestrator(QObject):
             on_action=self._execute_action_pipeline,
             on_transcript=_on_tr,
             on_error=lambda err: self.error_occurred.emit(err),
+            on_status=lambda detail: self._set_status(AgentStatus.THINKING, detail),
         )
-        self._set_status(AgentStatus.THINKING, f"Gemini Vision düşünüyor ({self.config.gemini_vision_model})...")
+        saver_tag = " [Tasarruf Modu]" if self.config.request_saver_mode else ""
+        self._set_status(
+            AgentStatus.THINKING,
+            f"Gemini Vision düşünüyor ({self.config.gemini_vision_model}){saver_tag}...",
+        )
         try:
             await self._vision_provider.run_task(instruction)
+        except Exception as exc:
+            err_msg = f"Gemini Vision görevi beklenmedik hata verdi: {exc}"
+            self._set_status(AgentStatus.ERROR, err_msg)
+            self.error_occurred.emit(err_msg)
         finally:
             self._vision_provider = None
             self.safety_monitor.set_agent_executing(False)
-            if self.audio_io.mic_active:
-                self._set_status(AgentStatus.LISTENING, "Çevrimdışı Ses Dinleniyor...")
-            else:
-                self._set_status(AgentStatus.IDLE, "Hazır")
+            if self._status != AgentStatus.ERROR:
+                if self.audio_io.mic_active:
+                    self._set_status(AgentStatus.LISTENING, "Çevrimdışı Ses Dinleniyor...")
+                else:
+                    self._set_status(AgentStatus.IDLE, "Hazır")
 
     async def _run_local_vlm_task(self, instruction: str) -> None:
         self._takeover_resume_event = asyncio.Event()
@@ -398,16 +454,25 @@ class SkydiveOrchestrator(QObject):
             on_transcript=_on_tr,
             on_error=lambda err: self.error_occurred.emit(err),
         )
-        self._set_status(AgentStatus.THINKING, f"Yerel Model çalışıyor ({self.config.local_model})...")
+        saver_tag = " [Tasarruf Modu]" if self.config.request_saver_mode else ""
+        self._set_status(
+            AgentStatus.THINKING,
+            f"Yerel Model çalışıyor ({self.config.local_model}){saver_tag}...",
+        )
         try:
             await self._local_provider.run_task(instruction)
+        except Exception as exc:
+            err_msg = f"Yerel Model görevi beklenmedik hata verdi: {exc}"
+            self._set_status(AgentStatus.ERROR, err_msg)
+            self.error_occurred.emit(err_msg)
         finally:
             self._local_provider = None
             self.safety_monitor.set_agent_executing(False)
-            if self.audio_io.mic_active:
-                self._set_status(AgentStatus.LISTENING, "Çevrimdışı Ses Dinleniyor...")
-            else:
-                self._set_status(AgentStatus.IDLE, "Hazır")
+            if self._status != AgentStatus.ERROR:
+                if self.audio_io.mic_active:
+                    self._set_status(AgentStatus.LISTENING, "Çevrimdışı Ses Dinleniyor...")
+                else:
+                    self._set_status(AgentStatus.IDLE, "Hazır")
 
     async def _execute_action_pipeline(self, action: DesktopAction) -> dict[str, Any]:
         """Unified execution pipeline: Takeover Pause -> Confirmation Guard -> Screen Overlay -> OS Input."""
@@ -451,7 +516,10 @@ class SkydiveOrchestrator(QObject):
         if action.action == ActionType.ASK_USER:
             msg = action.text or "Devam etmek için yanıtınız bekleniyor."
             self.transcript_added.emit("assistant", f"❓ {msg}")
-            if self.audio_io.mic_active and self.config.provider != ProviderMode.GEMINI_LIVE:
+            if self.audio_io.mic_active and self.config.provider not in (
+                ProviderMode.GEMINI_LIVE,
+                ProviderMode.GEMINI_LIVE_CHAT,
+            ):
                 self.local_tts.speak(msg)
             self.action_logged.emit(action.summary_tr())
             return {"status": "waiting_for_user", "question": msg}
@@ -488,7 +556,17 @@ class SkydiveOrchestrator(QObject):
             if not self.safety_monitor.in_takeover:
                 self.safety_monitor.set_agent_executing(False)
             if self._live_provider and self._live_provider.is_running:
-                self._set_status(AgentStatus.LISTENING, "Gemini Live Aktif")
+                if self._live_provider.observer_only:
+                    live_lbl = (
+                        "💬 Live Sohbet (Müdahalesiz — Full HD • Proaktif)"
+                        if self.config.live_max_performance_mode
+                        else "💬 Live Sohbet (Müdahalesiz — İzle & Konuş)"
+                    )
+                elif self.config.live_max_performance_mode:
+                    live_lbl = "🔥 Gemini 4 Live Maksimum Performans (Full HD • 3+ FPS • Proaktif)"
+                else:
+                    live_lbl = "Gemini Live Aktif"
+                self._set_status(AgentStatus.LISTENING, live_lbl)
 
     def _emit_overlay_for_action(self, action: DesktopAction, bounds: MonitorBounds) -> None:
         if action.action in (

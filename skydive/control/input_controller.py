@@ -2,14 +2,26 @@
 
 from __future__ import annotations
 
+import contextlib
 import threading
 import time
-from typing import Optional
+from typing import Iterator, Optional
 
 from skydive.config import MouseSpeed
 from skydive.control.safety_monitor import SafetyMonitor
 from skydive.models.actions import ActionType, DesktopAction, MonitorBounds
-from skydive.platform.win32_utils import IS_WINDOWS, get_physical_cursor_pos
+from skydive.platform.win32_utils import (
+    IS_WINDOWS,
+    get_physical_cursor_pos,
+    set_win32_click_through,
+    win32_focus_window_below,
+    win32_hotkey,
+    win32_key_press,
+    win32_mouse_click,
+    win32_mouse_down,
+    win32_mouse_move,
+    win32_mouse_up,
+)
 
 
 KEY_ALIASES: dict[str, str] = {
@@ -22,7 +34,6 @@ KEY_ALIASES: dict[str, str] = {
     "windows": "win",
     "return": "enter",
     "escape": "esc",
-    " arrowup": "up",
     "arrowup": "up",
     "arrowdown": "down",
     "arrowleft": "left",
@@ -53,6 +64,12 @@ class InputController:
         MouseSpeed.INSTANT: 0.0,
     }
 
+    # Realistic press-and-hold timings so Windows apps and frame-polled games register clicks & keys
+    CLICK_SETTLE_SEC: float = 0.04
+    CLICK_HOLD_SEC: float = 0.085
+    KEY_HOLD_SEC: float = 0.085
+    DOUBLE_CLICK_GAP_SEC: float = 0.065
+
     def __init__(
         self,
         mouse_speed: MouseSpeed = MouseSpeed.FAST,
@@ -64,6 +81,36 @@ class InputController:
         self.dry_run = dry_run
         self._cancel_event = threading.Event()
         self._pyautogui = None
+        self._protected_hwnd: Optional[int] = None
+
+    def set_protected_hwnd(self, hwnd: Optional[int]) -> None:
+        """Register Skydive's own HUD window handle so automated clicks pass right through it."""
+        self._protected_hwnd = hwnd
+
+    @contextlib.contextmanager
+    def _pass_through_hud(self) -> Iterator[None]:
+        hwnd = self._protected_hwnd
+        toggled = False
+        if IS_WINDOWS and hwnd:
+            toggled = set_win32_click_through(hwnd, True)
+            if toggled:
+                time.sleep(0.015)
+        try:
+            yield
+        finally:
+            if toggled and hwnd:
+                set_win32_click_through(hwnd, False)
+
+    def _ensure_target_focused(self) -> None:
+        """If SkydiveHUD stole focus, restore foreground focus to the app/game underneath before sending keys."""
+        if IS_WINDOWS and self._protected_hwnd:
+            if win32_focus_window_below(self._protected_hwnd):
+                time.sleep(0.04)
+
+    def _move_cursor_raw(self, x: int, y: int) -> None:
+        if IS_WINDOWS and win32_mouse_move(x, y):
+            return
+        self._gui().moveTo(x, y)
 
     def _gui(self):
         if self._pyautogui is None:
@@ -106,7 +153,7 @@ class InputController:
         if dur <= 0.01 or (abs(target_x - sx) < 4 and abs(target_y - sy) < 4):
             if self.safety_monitor:
                 self.safety_monitor.notify_agent_cursor(target_x, target_y)
-            gui.moveTo(target_x, target_y)
+            self._move_cursor_raw(target_x, target_y)
             return
 
         steps = max(4, int(dur / 0.012))
@@ -123,8 +170,44 @@ class InputController:
             ny = int(round(sy + (target_y - sy) * eased))
             if self.safety_monitor:
                 self.safety_monitor.notify_agent_cursor(nx, ny)
-            gui.moveTo(nx, ny)
+            self._move_cursor_raw(nx, ny)
             time.sleep(step_sleep)
+
+    def _mouse_down(self, button: str = "left") -> None:
+        if IS_WINDOWS and win32_mouse_down(button):
+            return
+        self._gui().mouseDown(button=button)
+
+    def _mouse_up(self, button: str = "left") -> None:
+        if IS_WINDOWS and win32_mouse_up(button):
+            return
+        self._gui().mouseUp(button=button)
+
+    def _perform_click(
+        self,
+        button: str = "left",
+        hold_sec: Optional[float] = None,
+        settle_sec: Optional[float] = None,
+        tx: Optional[int] = None,
+        ty: Optional[int] = None,
+    ) -> None:
+        """Click with hardware cursor sync, settle pause, and press-and-hold via Win32 SendInput."""
+        settle = self.CLICK_SETTLE_SEC if settle_sec is None else settle_sec
+        hold = self.CLICK_HOLD_SEC if hold_sec is None else hold_sec
+        if tx is not None and ty is not None and IS_WINDOWS:
+            win32_mouse_move(tx, ty)
+        if settle > 0:
+            time.sleep(settle)
+        self._check_interrupt()
+        if IS_WINDOWS and win32_mouse_click(button=button, hold_sec=hold):
+            return
+        gui = self._gui()
+        gui.mouseDown(button=button)
+        try:
+            if hold > 0:
+                time.sleep(hold)
+        finally:
+            gui.mouseUp(button=button)
 
     def _type_unicode_safe(self, text: str) -> None:
         """Type arbitrary text including Turkish characters (ğ, ü, ş, ı, ö, ç, İ) reliably."""
@@ -204,12 +287,16 @@ class InputController:
             tx, ty = action.resolve_primary_xy(bounds)
             self.move_smooth(tx, ty)
             self._check_interrupt()
-            if kind == ActionType.CLICK:
-                gui.click(tx, ty, button="left")
-            elif kind == ActionType.DOUBLE_CLICK:
-                gui.doubleClick(tx, ty, button="left")
-            elif kind == ActionType.RIGHT_CLICK:
-                gui.click(tx, ty, button="right")
+            if kind != ActionType.MOVE:
+                with self._pass_through_hud():
+                    if kind == ActionType.CLICK:
+                        self._perform_click(button="left", tx=tx, ty=ty)
+                    elif kind == ActionType.DOUBLE_CLICK:
+                        self._perform_click(button="left", tx=tx, ty=ty)
+                        time.sleep(self.DOUBLE_CLICK_GAP_SEC)
+                        self._perform_click(button="left", settle_sec=0.0, tx=tx, ty=ty)
+                    elif kind == ActionType.RIGHT_CLICK:
+                        self._perform_click(button="right", tx=tx, ty=ty)
             return action.summary_tr()
 
         if kind == ActionType.DRAG:
@@ -217,11 +304,17 @@ class InputController:
             ex, ey = action.resolve_end_xy(bounds)
             self.move_smooth(sx, sy)
             self._check_interrupt()
-            gui.mouseDown(button="left")
-            try:
-                self.move_smooth(ex, ey, duration=max(0.22, self.SPEED_DURATION_MAP.get(self.mouse_speed, 0.2)))
-            finally:
-                gui.mouseUp(button="left")
+            with self._pass_through_hud():
+                if IS_WINDOWS:
+                    win32_mouse_move(sx, sy)
+                time.sleep(self.CLICK_SETTLE_SEC)
+                self._mouse_down(button="left")
+                time.sleep(0.035)
+                try:
+                    self.move_smooth(ex, ey, duration=max(0.22, self.SPEED_DURATION_MAP.get(self.mouse_speed, 0.2)))
+                    time.sleep(0.03)
+                finally:
+                    self._mouse_up(button="left")
             return action.summary_tr()
 
         if kind == ActionType.TYPE_TEXT:
@@ -229,28 +322,41 @@ class InputController:
                 tx, ty = action.resolve_primary_xy(bounds)
                 self.move_smooth(tx, ty)
                 self._check_interrupt()
-                gui.click(tx, ty, button="left")
+                with self._pass_through_hud():
+                    self._perform_click(button="left", tx=tx, ty=ty)
                 time.sleep(0.06)
+            else:
+                self._ensure_target_focused()
             if action.clear_before_typing:
-                gui.hotkey("ctrl", "a")
+                if not (IS_WINDOWS and win32_hotkey(["ctrl", "a"], hold_sec=0.05)):
+                    gui.hotkey("ctrl", "a")
                 time.sleep(0.03)
-                gui.press("backspace")
+                if not (IS_WINDOWS and win32_key_press("backspace", hold_sec=0.05)):
+                    gui.press("backspace")
                 time.sleep(0.03)
             self._type_unicode_safe(action.text or "")
             if action.press_enter:
                 time.sleep(0.03)
-                gui.press("enter")
+                if not (IS_WINDOWS and win32_key_press("enter", hold_sec=0.06)):
+                    gui.press("enter")
             return action.summary_tr()
 
         if kind == ActionType.HOTKEY:
             keys = [normalize_key_name(k) for k in (action.keys or []) if k.strip()]
             if keys:
-                gui.hotkey(*keys)
+                self._ensure_target_focused()
+                hold = max(self.KEY_HOLD_SEC, min(3.0, action.duration_sec)) if action.duration_sec > 0 else self.KEY_HOLD_SEC
+                if not (IS_WINDOWS and win32_hotkey(keys, hold_sec=hold)):
+                    gui.hotkey(*keys)
             return action.summary_tr()
 
         if kind == ActionType.PRESS_KEY:
             raw_key = (action.keys[0] if action.keys else action.text) or "enter"
-            gui.press(normalize_key_name(raw_key))
+            norm_key = normalize_key_name(raw_key)
+            self._ensure_target_focused()
+            hold = max(self.KEY_HOLD_SEC, min(3.0, action.duration_sec)) if action.duration_sec > 0 else self.KEY_HOLD_SEC
+            if not (IS_WINDOWS and win32_key_press(norm_key, hold_sec=hold)):
+                gui.press(norm_key)
             return action.summary_tr()
 
         if kind == ActionType.SCROLL:
@@ -258,10 +364,11 @@ class InputController:
                 tx, ty = action.resolve_primary_xy(bounds)
                 self.move_smooth(tx, ty)
             clicks = int(action.scroll_dy) * 120 if IS_WINDOWS else int(action.scroll_dy)
-            if clicks != 0:
-                gui.scroll(clicks)
-            if action.scroll_dx != 0 and hasattr(gui, "hscroll"):
-                gui.hscroll(int(action.scroll_dx))
+            with self._pass_through_hud():
+                if clicks != 0:
+                    gui.scroll(clicks)
+                if action.scroll_dx != 0 and hasattr(gui, "hscroll"):
+                    gui.hscroll(int(action.scroll_dx))
             return action.summary_tr()
 
         return action.summary_tr()

@@ -54,10 +54,14 @@ echo.
 echo [BILGI] .env dosyasi olusturuldu. API anahtarinizi uygulama icindeki Ayarlar menusunden girebilirsiniz.
 
 :finish_ok
+if exist "assets\skydive.ico" (
+    powershell -NoProfile -Command "$s = (New-Object -ComObject WScript.Shell).CreateShortcut('%CD%\Skydive AI.lnk'); $s.TargetPath = '%CD%\run_skydive.bat'; $s.WorkingDirectory = '%CD%'; $s.IconLocation = '%CD%\assets\skydive.ico,0'; $s.WindowStyle = 7; $s.Description = 'Skydive AI - Masaustu Kontrol Asistani'; $s.Save()" >nul 2>&1
+    if not errorlevel 1 echo [BILGI] Logolu kisayol olusturuldu: Skydive AI.lnk
+)
 echo.
 echo ============================================================
 echo   KURULUM BASARIYLA TAMAMLANDI!
-echo   Uygulamayi baslatmak icin run_skydive.bat dosyasini acin.
+echo   Uygulamayi baslatmak icin "Skydive AI" kisayolunu veya run_skydive.bat dosyasini acin.
 echo ============================================================
 pause
 exit /b 0

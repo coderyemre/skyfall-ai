@@ -48,7 +48,7 @@ class SettingsDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Skydive Ayarları")
-        self.setMinimumSize(560, 520)
+        self.setMinimumSize(580, 620)
         self._config = config.model_copy(deep=True)
         self._capturer = capturer
 
@@ -100,9 +100,7 @@ class SettingsDialog(QDialog):
         self.live_model_combo = QComboBox()
         self.live_model_combo.setEditable(True)
         live_presets = [
-            "gemini-2.5-flash-native-audio-preview-12-2025",
-            "gemini-2.0-flash-live-001",
-            "gemini-3.8-flash",
+            "gemini-4-live",
         ]
         for m in live_presets:
             self.live_model_combo.addItem(m)
@@ -111,7 +109,12 @@ class SettingsDialog(QDialog):
 
         self.vision_model_combo = QComboBox()
         self.vision_model_combo.setEditable(True)
-        for m in ["gemini-2.5-flash", "gemini-3-flash-preview", "gemini-2.5-pro", "gemini-3.8-flash"]:
+        for m in [
+            "gemini-3.5-flash-lite",
+            "gemini-4-hydrogen",
+            "gemini-4-neon",
+            "gemini-4-carbon",
+        ]:
             self.vision_model_combo.addItem(m)
         self.vision_model_combo.setCurrentText(self._config.gemini_vision_model)
         form.addRow("Gemini Vision Modeli:", self.vision_model_combo)
@@ -129,9 +132,39 @@ class SettingsDialog(QDialog):
         self.fps_spin.setValue(self._config.live_screen_fps)
         form.addRow("Canlı Ekran Akış Hızı:", self.fps_spin)
 
+        self.chk_live_max_perf = QCheckBox(
+            "🔥 Live Maksimum Performans Modu (Full HD 3+ FPS, Yüksek Görsel Detay & Proaktif Video)"
+        )
+        self.chk_live_max_perf.setChecked(self._config.live_max_performance_mode)
+        self.chk_live_max_perf.setToolTip(
+            "Gemini 4 Live için en yüksek görsel ve tepki performansını açar: Full HD (1920p) yüksek kaliteli 3+ FPS akış, "
+            "MEDIA_RESOLUTION_HIGH, Proaktif Video, kesintisiz oturum yenileme ve güvenilir hızlı araç çağrısı."
+        )
+        form.addRow(self.chk_live_max_perf)
+
+        self.chk_request_saver = QCheckBox(
+            "🚀 Request Tasarrufu Modu (Vision/Yerel İçin Çoklu Adım Planlama & RPM Koruma)"
+        )
+        self.chk_request_saver.setChecked(self._config.request_saver_mode)
+        self.chk_request_saver.setToolTip(
+            "Vision / Yerel model modlarında tek istekte tüm içerik/plan taslağını üretir ve 2-8 aksiyonu "
+            "zincirleyerek dakikadaki istek (15 RPM) sınırına takılmadan akıcılığı korur."
+        )
+        form.addRow(self.chk_request_saver)
+
+        self.rpm_limit_spin = QSpinBox()
+        self.rpm_limit_spin.setRange(3, 60)
+        self.rpm_limit_spin.setSuffix(" RPM")
+        self.rpm_limit_spin.setValue(self._config.request_saver_rpm_limit)
+        self.rpm_limit_spin.setEnabled(self._config.request_saver_mode)
+        self.chk_request_saver.toggled.connect(self.rpm_limit_spin.setEnabled)
+        form.addRow("Dakika Başına İstek Sınırı:", self.rpm_limit_spin)
+
         hint = QLabel(
-            "💡 Gemini Live modu mikrofonunuzu ve canlı ekran akışınızı aynı anda dinler/izler; "
-            "siz cümlenizi bitirmeden aksiyon almaya ve konuşmaya başlayabilir."
+            "🔥 Live Maksimum Performans: Gemini 4 Live'da Full HD 3+ FPS, yüksek görsel detay, Proaktif Video "
+            "ve kesintisiz oturum yenileme ile en güçlü deneyimi sunar.\n"
+            "💬 Live Sohbet Modu: Üst bardan seçerek ekrana hiç müdahale etmeden sadece konuşarak yorum/rehberlik alabilirsiniz.\n"
+            "🚀 Request Tasarrufu: Vision/Yerel modda 15 RPM sınırına takılmamak için çoklu adım planlama yapar."
         )
         hint.setWordWrap(True)
         hint.setStyleSheet("color: #94A3B8; font-size: 12px; padding-top: 6px;")
@@ -319,6 +352,9 @@ class SettingsDialog(QDialog):
         self._config.gemini_vision_model = self.vision_model_combo.currentText().strip()
         self._config.gemini_voice = self.voice_combo.currentText().strip()
         self._config.live_screen_fps = float(self.fps_spin.value())
+        self._config.live_max_performance_mode = self.chk_live_max_perf.isChecked()
+        self._config.request_saver_mode = self.chk_request_saver.isChecked()
+        self._config.request_saver_rpm_limit = int(self.rpm_limit_spin.value())
 
         self._config.local_base_url = self.local_url_edit.text().strip()
         self._config.local_model = self.local_model_combo.currentText().strip()

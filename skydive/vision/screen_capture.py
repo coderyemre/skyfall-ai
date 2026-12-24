@@ -50,7 +50,7 @@ class ScreenCapturer:
     def _get_sct(self) -> mss.base.MSSBase:
         sct = getattr(self._tls, "sct", None)
         if sct is None:
-            factory = getattr(mss, "MSS", mss.mss)
+            factory = getattr(mss, "MSS", None) or mss.mss
             sct = factory()
             self._tls.sct = sct
         return sct

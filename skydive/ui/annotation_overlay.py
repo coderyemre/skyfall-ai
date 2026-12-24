@@ -11,7 +11,10 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QPainter
 from PySide6.QtWidgets import QWidget
 
 from skydive.models.actions import ScreenAnnotation
-from skydive.platform.win32_utils import apply_win32_click_through
+from skydive.platform.win32_utils import (
+    apply_win32_click_through,
+    exclude_window_from_capture,
+)
 
 
 class AnnotationOverlay(QWidget):
@@ -46,7 +49,9 @@ class AnnotationOverlay(QWidget):
     def showEvent(self, event) -> None:
         super().showEvent(event)
         try:
-            apply_win32_click_through(int(self.winId()))
+            hwnd = int(self.winId())
+            apply_win32_click_through(hwnd)
+            exclude_window_from_capture(hwnd)
         except Exception:
             pass
 
@@ -56,7 +61,9 @@ class AnnotationOverlay(QWidget):
         if not self.isVisible():
             self.show()
             try:
-                apply_win32_click_through(int(self.winId()))
+                hwnd = int(self.winId())
+                apply_win32_click_through(hwnd)
+                exclude_window_from_capture(hwnd)
             except Exception:
                 pass
         if not self._anim_timer.isActive():

@@ -11,6 +11,7 @@ from skydive.config import SkydiveConfig
 from skydive.models.actions import ActionType, DesktopAction
 from skydive.providers.action_parser import parse_vlm_response
 from skydive.providers.base import build_desktop_system_prompt
+from skydive.providers.rate_limiter import compute_inter_action_delay
 from skydive.vision.screen_capture import CapturedFrame, ScreenCapturer
 
 
@@ -89,11 +90,15 @@ class LocalVLMProvider:
             self._steering_queue.get_nowait()
 
         url = self._chat_completions_url()
+        saver = self.config.request_saver_mode
         sys_prompt = build_desktop_system_prompt(
-            self.config.custom_instructions, for_local_vlm=True
+            self.config.custom_instructions,
+            for_local_vlm=True,
+            request_saver_mode=saver,
         )
         step_history: list[str] = []
         current_goal = instruction.strip()
+        task_blueprint = ""
 
         headers = {
             "Content-Type": "application/json",
@@ -118,22 +123,33 @@ class LocalVLMProvider:
                 b64_img = frame.base64_jpeg
 
                 recent_steps_str = (
-                    "\nÖnceki adımlar:\n" + "\n".join(step_history[-6:])
+                    "\nÖnceki adımlar:\n" + "\n".join(step_history[-8:])
                     if step_history
                     else ""
+                )
+                blueprint_str = (
+                    f"\n📌 Hazır Plan ve İçerik Taslağı:\n{task_blueprint}\n"
+                    if (saver and task_blueprint)
+                    else ""
+                )
+                action_hint = (
+                    "Şimdi ekran görüntüsüne bakarak planı ve öngörülebilen tüm ardışık aksiyonları JSON (`plan` + `actions` dizisi) formatında üret."
+                    if saver
+                    else "Şimdi ekran görüntüsüne bakarak bir sonraki aksiyonu JSON formatında üret."
                 )
                 user_text = (
                     f"Kullanıcı Görevi: {current_goal}\n"
                     f"Adım: {step}/{self.config.max_agent_steps} "
                     f"(Görüntü boyutu: {frame.bounds.image_width}x{frame.bounds.image_height})."
+                    f"{blueprint_str}"
                     f"{recent_steps_str}\n"
-                    "Şimdi ekran görüntüsüne bakarak bir sonraki aksiyonu JSON formatında üret."
+                    f"{action_hint}"
                 )
 
                 payload = {
                     "model": self.config.local_model,
                     "temperature": 0.1,
-                    "max_tokens": 512,
+                    "max_tokens": 2048 if saver else 512,
                     "messages": [
                         {"role": "system", "content": sys_prompt},
                         {
@@ -190,20 +206,41 @@ class LocalVLMProvider:
                     raw_content, self.config.local_coordinate_format
                 )
 
-                for action in actions:
+                if saver and actions and actions[0].thought.startswith("[Plan] "):
+                    first_lines = actions[0].thought.split("\n", 1)
+                    extracted_plan = first_lines[0][len("[Plan] ") :].strip()
+                    if extracted_plan:
+                        task_blueprint = extracted_plan[:3000]
+
+                total_in_batch = len(actions)
+                for idx, action in enumerate(actions):
                     if self._stop_requested:
                         return
+                    if idx > 0 and not self._steering_queue.empty():
+                        step_history.append("- [Yeni yönlendirme geldiği için kalan toplu adımlar kesildi]")
+                        break
+
                     if action.thought:
                         self.on_transcript("assistant", action.thought)
                     elif action.action == ActionType.DONE and action.text:
                         self.on_transcript("assistant", action.text)
 
                     result = await self.on_action(action)
-                    step_history.append(f"- Adım {step}: {action.summary_tr()} ({result.get('status', 'ok')})")
+                    status_str = result.get("status", "ok")
+                    step_history.append(
+                        f"- Adım {step}.{idx + 1}: {action.summary_tr()} ({status_str})"
+                    )
 
                     if action.action in (ActionType.DONE, ActionType.ASK_USER):
                         return
-                    if result.get("status") == "cancelled":
+                    if status_str == "cancelled":
                         return
+                    if status_str == "interrupted_by_user_mouse":
+                        break
+
+                    if idx < total_in_batch - 1:
+                        settle_s = compute_inter_action_delay(action, actions[idx + 1])
+                        if settle_s > 0:
+                            await asyncio.sleep(settle_s)
 
                 await asyncio.sleep(0.2)

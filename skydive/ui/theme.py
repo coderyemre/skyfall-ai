@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 
@@ -182,8 +184,18 @@ QCheckBox {
 """
 
 
+_ASSETS_DIR = Path(__file__).resolve().parents[2] / "assets"
+
+
 def create_skydive_icon(size: int = 64) -> QIcon:
-    """Generate crisp vector Skydive icon programmatically (no external file dependency)."""
+    """Load the Skydive brand icon from assets/ (with programmatic vector fallback)."""
+    for fname in ("skydive.ico", "skydive.png"):
+        icon_path = _ASSETS_DIR / fname
+        if icon_path.exists():
+            icon = QIcon(str(icon_path))
+            if not icon.isNull():
+                return icon
+
     pix = QPixmap(size, size)
     pix.fill(Qt.GlobalColor.transparent)
 

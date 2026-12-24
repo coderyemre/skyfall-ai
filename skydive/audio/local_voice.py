@@ -172,6 +172,11 @@ class OfflineVoiceEngine:
     def stop(self) -> None:
         self._running = False
         self._reset_vad()
+        while not self._transcribe_queue.empty():
+            try:
+                self._transcribe_queue.get_nowait()
+            except queue.Empty:
+                break
         self._transcribe_queue.put(None)
 
     def _reset_vad(self) -> None:

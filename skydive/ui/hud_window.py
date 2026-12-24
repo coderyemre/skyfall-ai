@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 from typing import Optional
 
 from PySide6.QtCore import QPoint, Qt
@@ -24,7 +25,10 @@ from PySide6.QtWidgets import (
 from skydive.config import ProviderMode
 from skydive.core.orchestrator import SkydiveOrchestrator
 from skydive.models.actions import AgentStatus, DesktopAction
-from skydive.platform.win32_utils import apply_win32_toolwindow
+from skydive.platform.win32_utils import (
+    apply_win32_toolwindow,
+    exclude_window_from_capture,
+)
 from skydive.ui.annotation_overlay import AnnotationOverlay
 from skydive.ui.settings_dialog import SettingsDialog
 from skydive.ui.theme import SKYDIVE_STYLESHEET, create_skydive_icon
@@ -64,7 +68,10 @@ class SkydiveHUD(QWidget):
     def showEvent(self, event) -> None:
         super().showEvent(event)
         try:
-            apply_win32_toolwindow(int(self.winId()))
+            hwnd = int(self.winId())
+            apply_win32_toolwindow(hwnd)
+            exclude_window_from_capture(hwnd)
+            self.orchestrator.set_hud_hwnd(hwnd)
         except Exception:
             pass
 
@@ -105,6 +112,7 @@ class SkydiveHUD(QWidget):
         self.mode_combo = QComboBox()
         self.mode_combo.setObjectName("ModeCombo")
         self.mode_combo.addItem("⚡ Gemini Live", ProviderMode.GEMINI_LIVE.value)
+        self.mode_combo.addItem("💬 Live Sohbet", ProviderMode.GEMINI_LIVE_CHAT.value)
         self.mode_combo.addItem("👁 Gemini Vision", ProviderMode.GEMINI_VISION.value)
         self.mode_combo.addItem("🖥 Yerel Model", ProviderMode.LOCAL_VLM.value)
         idx = self.mode_combo.findData(self.orchestrator.config.provider.value)
@@ -293,6 +301,7 @@ class SkydiveHUD(QWidget):
         if not txt:
             return
         self.input_box.clear()
+        self.input_box.clearFocus()
         self.orchestrator.submit_text_instruction(txt)
 
     def _on_mode_changed(self) -> None:
@@ -338,11 +347,13 @@ class SkydiveHUD(QWidget):
             prefix = '<span style="color:#34D399; font-weight:700;">Skydive:</span>'
         else:
             prefix = '<span style="color:#94A3B8; font-weight:700;">Sistem:</span>'
-        self.feed_log.append(f"{prefix} {text}")
+        safe_text = html.escape(text).replace("\n", "<br>")
+        self.feed_log.append(f"{prefix} {safe_text}")
         self.last_action_lbl.setText(text[:85])
 
     def _on_action_logged(self, summary: str) -> None:
-        self.feed_log.append(f'<span style="color:#A5B4FC;">{summary}</span>')
+        safe_summary = html.escape(summary)
+        self.feed_log.append(f'<span style="color:#A5B4FC;">{safe_summary}</span>')
         self.last_action_lbl.setText(summary[:85])
 
     def _on_confirmation_requested(self, action: DesktopAction) -> None:
@@ -359,8 +370,9 @@ class SkydiveHUD(QWidget):
 
     def _on_error(self, message: str) -> None:
         self._on_status_changed(AgentStatus.ERROR.value, message)
+        safe_msg = html.escape(message).replace("\n", "<br>")
         self.feed_log.append(
-            f'<span style="color:#FB7185; font-weight:700;">Hata:</span> {message}'
+            f'<span style="color:#FB7185; font-weight:700;">Hata:</span> {safe_msg}'
         )
         if not self._drawer_open:
             self.toggle_drawer()
