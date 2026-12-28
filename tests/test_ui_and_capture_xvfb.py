@@ -6,12 +6,12 @@ import sys
 
 from PySide6.QtWidgets import QApplication
 
-from skydive.config import ProviderMode, SkydiveConfig
-from skydive.core.orchestrator import SkydiveOrchestrator
-from skydive.models.actions import ActionType, AgentStatus, DesktopAction, ScreenAnnotation
-from skydive.ui.hud_window import SkydiveHUD
-from skydive.ui.settings_dialog import SettingsDialog
-from skydive.vision.screen_capture import ScreenCapturer
+from skyfall.config import ProviderMode, SkyfallConfig
+from skyfall.core.orchestrator import SkyfallOrchestrator
+from skyfall.models.actions import ActionType, AgentStatus, DesktopAction, ScreenAnnotation
+from skyfall.ui.hud_window import SkyfallHUD
+from skyfall.ui.settings_dialog import SettingsDialog
+from skyfall.vision.screen_capture import ScreenCapturer
 
 
 def test_screen_capturer_live_frame_and_diff() -> None:
@@ -32,9 +32,9 @@ def test_screen_capturer_live_frame_and_diff() -> None:
 def test_pyside6_hud_overlay_and_confirmation_flow() -> None:
     app = QApplication.instance() or QApplication(sys.argv)
 
-    cfg = SkydiveConfig(provider=ProviderMode.LOCAL_VLM, local_model="qwen2.5vl:7b")
-    orch = SkydiveOrchestrator(config=cfg, dry_run=True)
-    hud = SkydiveHUD(orch)
+    cfg = SkyfallConfig(provider=ProviderMode.LOCAL_VLM, local_model="qwen2.5vl:7b")
+    orch = SkyfallOrchestrator(config=cfg, dry_run=True)
+    hud = SkyfallHUD(orch)
     hud.show()
     app.processEvents()
 
@@ -91,5 +91,30 @@ def test_pyside6_hud_overlay_and_confirmation_flow() -> None:
     dlg.close()
 
     hud.overlay.clear_all()
+    hud.close()
+    orch.shutdown()
+
+
+def test_bilingual_ui_language_switching() -> None:
+    from skyfall.ui.i18n import tr
+
+    assert tr("mic_idle", "tr") == "🎙 Ses"
+    assert tr("mic_idle", "en") == "🎙 Voice"
+    assert tr("mode_gemini_live_chat", "en") == "💬 Live Chat"
+
+    app = QApplication.instance() or QApplication(sys.argv)
+    cfg = SkyfallConfig(ui_language="en", provider=ProviderMode.GEMINI_LIVE_CHAT)
+    orch = SkyfallOrchestrator(config=cfg, dry_run=True)
+    hud = SkyfallHUD(orch)
+    assert hud.mic_btn.text() == "🎙 Voice"
+    assert "Double Esc" in hud.input_box.placeholderText()
+
+    hud.apply_language("tr")
+    assert hud.mic_btn.text() == "🎙 Ses"
+    assert "Çift Esc" in hud.input_box.placeholderText()
+
+    dlg = SettingsDialog(cfg, orch.capturer, hud)
+    assert dlg.windowTitle().startswith("Skyfall Settings")
+    dlg.close()
     hud.close()
     orch.shutdown()

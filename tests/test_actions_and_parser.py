@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-from skydive.config import CoordinateFormat
-from skydive.models.actions import (
+from skyfall.config import CoordinateFormat
+from skyfall.models.actions import (
     ActionType,
     DesktopAction,
     MonitorBounds,
     contains_risky_intent,
 )
-from skydive.providers.action_parser import parse_vlm_response
-from skydive.providers.base import tool_call_to_desktop_action
+from skyfall.providers.action_parser import parse_vlm_response
+from skyfall.providers.base import tool_call_to_desktop_action
 
 
 def test_coordinate_resolution_norm1000_and_multimonitor() -> None:
@@ -119,7 +119,7 @@ def test_parse_uitars_and_qwenvl_dsl() -> None:
 
 def test_request_saver_batch_expansion_and_vlm_plan_envelope() -> None:
     from types import SimpleNamespace
-    from skydive.providers.base import expand_gemini_tool_calls
+    from skyfall.providers.base import expand_gemini_tool_calls
 
     fake_fc = SimpleNamespace(
         name="execute_action_batch",
@@ -174,7 +174,7 @@ def test_request_saver_batch_expansion_and_vlm_plan_envelope() -> None:
 
 
 def test_request_rate_limiter_sliding_window_and_inter_action_delay() -> None:
-    from skydive.providers.rate_limiter import (
+    from skyfall.providers.rate_limiter import (
         RequestRateLimiter,
         compute_inter_action_delay,
     )
@@ -209,7 +209,7 @@ def test_request_rate_limiter_sliding_window_and_inter_action_delay() -> None:
 
 
 def test_live_max_performance_prompt_takes_priority() -> None:
-    from skydive.providers.base import build_desktop_system_prompt
+    from skyfall.providers.base import build_desktop_system_prompt
 
     prompt = build_desktop_system_prompt(
         request_saver_mode=True,
@@ -221,17 +221,17 @@ def test_live_max_performance_prompt_takes_priority() -> None:
 
 def test_live_observer_and_max_perf_configs() -> None:
     from google.genai import types
-    from skydive.config import SkydiveConfig
-    from skydive.providers.base import build_live_observer_system_prompt
-    from skydive.providers.gemini_live import GeminiLiveProvider
-    from skydive.vision.screen_capture import ScreenCapturer
+    from skyfall.config import SkyfallConfig
+    from skyfall.providers.base import build_live_observer_system_prompt
+    from skyfall.providers.gemini_live import GeminiLiveProvider
+    from skyfall.vision.screen_capture import ScreenCapturer
 
     obs_prompt = build_live_observer_system_prompt()
     assert "MÜDAHALESİZ MOD" in obs_prompt
     assert "ASLA müdahale etmezsin" in obs_prompt
 
     cap = ScreenCapturer()
-    cfg = SkydiveConfig(live_max_performance_mode=True)
+    cfg = SkyfallConfig(live_max_performance_mode=True)
 
     obs_provider = GeminiLiveProvider(
         cfg, cap, None, None, None, None, None, observer_only=True
@@ -257,7 +257,7 @@ def test_live_observer_and_max_perf_configs() -> None:
 
 
 def test_game_key_hold_and_win32_scancodes() -> None:
-    from skydive.platform.win32_utils import IS_WINDOWS, _vk_to_scancode_info
+    from skyfall.platform.win32_utils import IS_WINDOWS, _vk_to_scancode_info
 
     # hold_seconds wired through tool_call_to_desktop_action
     held_key = tool_call_to_desktop_action(

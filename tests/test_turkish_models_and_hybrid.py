@@ -8,13 +8,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from PIL import Image
 
-from skydive.audio.local_voice import is_whisper_hallucination_tr
-from skydive.config import ProviderMode, SkydiveConfig
-from skydive.control.turkish_commands import TurkishFastRouter, tr_lower
-from skydive.models.actions import ActionType, MonitorBounds
-from skydive.providers.action_parser import parse_vlm_response, strip_thinking_blocks
-from skydive.providers.local_vlm import LocalVLMProvider
-from skydive.providers.model_catalog import (
+from skyfall.audio.local_voice import is_whisper_hallucination_tr
+from skyfall.config import ProviderMode, SkyfallConfig
+from skyfall.control.turkish_commands import TurkishFastRouter, tr_lower
+from skyfall.models.actions import ActionType, MonitorBounds
+from skyfall.providers.action_parser import parse_vlm_response, strip_thinking_blocks
+from skyfall.providers.local_vlm import LocalVLMProvider
+from skyfall.providers.model_catalog import (
     CATALOG_MODELS,
     EDGE_TURKISH_VOICES,
     TURKISH_PIPER_VOICES,
@@ -22,8 +22,8 @@ from skydive.providers.model_catalog import (
     find_catalog_model,
     get_server_preset,
 )
-from skydive.providers.turkish_hybrid import TurkishHybridProvider
-from skydive.vision.screen_capture import CapturedFrame
+from skyfall.providers.turkish_hybrid import TurkishHybridProvider
+from skyfall.vision.screen_capture import CapturedFrame
 
 
 def _make_fake_frame() -> CapturedFrame:
@@ -129,7 +129,7 @@ def test_turkish_hybrid_provider_direct_and_visual_grounding() -> None:
         executed.append((act.action.value, act.x, act.y))
         return {"status": "ok"}
 
-    cfg = SkydiveConfig(
+    cfg = SkyfallConfig(
         provider=ProviderMode.TURKISH_HYBRID,
         turkish_planner_model="hf.co/DenizDius/Bilge-9B-Talimat-GGUF:Q4_K_M",
         local_model="qwen3-vl:8b",
@@ -180,7 +180,7 @@ def test_local_vlm_text_only_fallback_on_http_400() -> None:
         executed.append(act.action.value)
         return {"status": "ok"}
 
-    cfg = SkydiveConfig(
+    cfg = SkyfallConfig(
         provider=ProviderMode.LOCAL_VLM,
         local_model="alibayram/kumru",
         max_agent_steps=3,

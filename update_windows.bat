@@ -1,9 +1,9 @@
 @echo off
 cd /d "%~dp0"
-title Skydive AI - GitHub Guncelleyici
+title Skyfall AI - GitHub Guncelleyici
 
 echo ============================================================
-echo   SKYDIVE AI - GitHub Guncelleme Araci
+echo   SKYFALL AI - GitHub Guncelleme Araci
 echo ============================================================
 echo Calisma dizini: %CD%
 echo.
@@ -32,11 +32,11 @@ if errorlevel 1 echo [UYARI] Bazi paketler guncellenirken uyari olustu; yukarida
 :done_ok
 echo.
 echo [3/3] Guncel surum kontrol ediliyor...
-".venv\Scripts\python.exe" -c "import skydive; print('Skydive AI Surumu:', skydive.__version__)"
+".venv\Scripts\python.exe" -c "import skyfall; print('Skyfall AI Surumu:', skyfall.__version__)"
 echo.
 echo ============================================================
 echo   GUNCELLEME TAMAMLANDI!
-echo   Baslatmak icin run_skydive.bat dosyasini acabilirsiniz.
+echo   Baslatmak icin run_skyfall.bat dosyasini acabilirsiniz.
 echo ============================================================
 pause
 exit /b 0
@@ -52,7 +52,7 @@ exit /b 1
 :err_no_repo
 echo [HATA] Bu klasor bir git deposu degil.
 echo GitHub Releases sayfasindan en son ZIP surumunu indirip uzerine cikarabilir
-echo veya "git clone https://github.com/coderyemre/skydive-ai.git" kullanabilirsiniz.
+echo veya "git clone https://github.com/coderyemre/skyfall-ai.git" kullanabilirsiniz.
 echo.
 pause
 exit /b 1

@@ -6,9 +6,9 @@ from pathlib import Path
 
 import numpy as np
 
-from skydive.audio.local_voice import OfflineVoiceEngine
-from skydive.config import ProviderMode, SkydiveConfig
-from skydive.control.safety_monitor import SafetyMonitor
+from skyfall.audio.local_voice import OfflineVoiceEngine
+from skyfall.config import ProviderMode, SkyfallConfig
+from skyfall.control.safety_monitor import SafetyMonitor
 
 
 def test_double_esc_kill_switch() -> None:
@@ -71,7 +71,7 @@ def test_human_mouse_takeover_and_auto_resume() -> None:
 
 
 def test_offline_vad_utterance_segmentation() -> None:
-    cfg = SkydiveConfig(vad_energy_threshold=0.02, vad_silence_duration_sec=0.15)
+    cfg = SkyfallConfig(vad_energy_threshold=0.02, vad_silence_duration_sec=0.15)
     started_count = [0]
     engine = OfflineVoiceEngine(
         config=cfg,
@@ -95,14 +95,14 @@ def test_offline_vad_utterance_segmentation() -> None:
 
 def test_config_persistence_roundtrip(tmp_path: Path) -> None:
     cfg_file = tmp_path / "config.json"
-    cfg = SkydiveConfig(
+    cfg = SkyfallConfig(
         provider=ProviderMode.LOCAL_VLM,
         local_model="ui-tars:7b",
         gemini_api_key="test-key-123",
     )
     cfg.save(cfg_file)
 
-    loaded = SkydiveConfig.load(cfg_file)
+    loaded = SkyfallConfig.load(cfg_file)
     assert loaded.provider == ProviderMode.LOCAL_VLM
     assert loaded.local_model == "ui-tars:7b"
     assert loaded.gemini_api_key == "test-key-123"
@@ -115,9 +115,9 @@ def test_local_vlm_provider_mock_end_to_end() -> None:
     from PIL import Image
     import io
 
-    from skydive.models.actions import MonitorBounds
-    from skydive.providers.local_vlm import LocalVLMProvider
-    from skydive.vision.screen_capture import CapturedFrame
+    from skyfall.models.actions import MonitorBounds
+    from skyfall.providers.local_vlm import LocalVLMProvider
+    from skyfall.vision.screen_capture import CapturedFrame
 
     # Build a synthetic JPEG frame so test works without X11
     buf = io.BytesIO()
@@ -140,7 +140,7 @@ def test_local_vlm_provider_mock_end_to_end() -> None:
         executed.append(act.action.value)
         return {"status": "ok"}
 
-    cfg = SkydiveConfig(
+    cfg = SkyfallConfig(
         provider=ProviderMode.LOCAL_VLM,
         local_base_url="http://localhost:11434/v1",
         local_model="qwen2.5vl:7b",
@@ -188,3 +188,69 @@ def test_local_vlm_provider_mock_end_to_end() -> None:
     assert errors == []
     assert executed == ["click", "done"]
     assert any("Not defterine" in t[1] for t in transcripts)
+
+
+def test_audio_jitter_prebuffer_and_tail_release() -> None:
+    from skyfall.audio.audio_io import RealtimeAudioIO
+
+    audio = RealtimeAudioIO(echo_protection_enabled=True)
+    # Mark speaker active manually so enqueue doesn't open real hardware device
+    audio._speaker_active = True
+
+    small = b"\x01\x00" * 1000  # 2000 bytes (< PREBUFFER_BYTES = 6720)
+    audio.enqueue_speaker_pcm(small)
+    # Still pre-buffering -> outputs silence without dropping queued bytes
+    out1 = audio._read_speaker_chunk(2400, now=audio._last_enqueue_ts + 0.02)
+    assert out1 == b"\x00" * 2400
+    assert audio._out_buffered_bytes == 2000
+
+    # Push enough to cross PREBUFFER_BYTES -> starts streaming real audio
+    more = b"\x02\x00" * 3000  # 6000 bytes (total 8000 >= 6720)
+    audio.enqueue_speaker_pcm(more)
+    out2 = audio._read_speaker_chunk(2400, now=audio._last_enqueue_ts + 0.02)
+    assert any(b != 0 for b in out2)
+    assert audio._out_buffered_bytes == 5600
+
+    # Flush resets buffer cleanly
+    audio.flush_speaker()
+    assert audio._out_buffered_bytes == 0
+    assert audio._buffering is True
+
+    # Short utterance released immediately on turn_complete via release_prebuffer()
+    audio.enqueue_speaker_pcm(b"\x10\x00" * 500)  # 1000 bytes
+    audio.release_prebuffer()
+    out3 = audio._read_speaker_chunk(2400, now=audio._last_enqueue_ts + 0.01)
+    assert any(b != 0 for b in out3)
+    assert audio._out_buffered_bytes == 0
+
+
+def test_audio_echo_protection_and_barge_in() -> None:
+    from skyfall.audio.audio_io import RealtimeAudioIO
+
+    audio = RealtimeAudioIO(echo_protection_enabled=True)
+    pcm = b"\x20\x00" * 1024
+
+    # When speaker is idle, mic audio always passes through
+    out, gated = audio.filter_mic_pcm(pcm, mic_rms=0.05, now=10.0)
+    assert not gated and out == pcm
+
+    # Simulate active speaker output
+    audio._last_speaker_active_ts = 10.0
+    audio._last_speaker_rms = 0.25
+
+    # Low/moderate echo during playback is gated to silence
+    out_echo, gated_echo = audio.filter_mic_pcm(pcm, mic_rms=0.18, now=10.05)
+    assert gated_echo and out_echo == b"\x00" * len(pcm)
+
+    # Single loud spike is suppressed (avoids cough/click self-interrupt)
+    _, gated_s1 = audio.filter_mic_pcm(pcm, mic_rms=0.55, now=10.10)
+    assert gated_s1 is True
+
+    # Second consecutive loud chunk counts as intentional user barge-in and passes!
+    out_s2, gated_s2 = audio.filter_mic_pcm(pcm, mic_rms=0.55, now=10.16)
+    assert not gated_s2 and out_s2 == pcm
+
+    # Disabled echo protection passes everything untouched
+    audio.echo_protection_enabled = False
+    out_off, gated_off = audio.filter_mic_pcm(pcm, mic_rms=0.05, now=10.18)
+    assert not gated_off and out_off == pcm

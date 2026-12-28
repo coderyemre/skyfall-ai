@@ -1,40 +1,34 @@
-# AGENTS.md — Skydive AI v1.1.0 (Windows Desktop Control Agent)
+# AGENTS.md — Skyfall AI v1.2.0 (Windows Desktop Control Agent)
 
-Bu proje, bilgisayarınızı gerçek zamanlı ses ve görüntü ile kontrol eden **Skydive AI** masaüstü asistanıdır (Windows 10/11 öncelikli, çapraz platform uyumlu).
+Bu proje, bilgisayarınızı gerçek zamanlı ses ve görüntü ile kontrol eden **Skyfall AI** masaüstü asistanıdır (Windows 10/11 öncelikli, çapraz platform uyumlu).
 
-## Mimari Özet (v1.1.0)
+## Mimari Özet (v1.2.0)
 
-- **Giriş Noktası:** `main.py` — `QApplication` oluşturulmadan önce `skydive/platform/win32_utils.py` içindeki `enable_windows_dpi_awareness()` çağrılarak Windows 10/11 Per-Monitor DPI V2 etkinleştirilir. `get_active_window_title()` yerel/hibrit modellere aktif pencere başlığını sağlar.
-- **Yapılandırma:** `skydive/config.py` (`SkydiveConfig`) — Ayarları `~/.skydive/config.json` ve `.env` üzerinden okur/yazar. Yeni alanların tamamı v1.0.0 dosyalarıyla geriye dönük uyumludur.
-- **Merkezi Orkestratör:** `skydive/core/orchestrator.py` (`SkydiveOrchestrator`) — Ayrı bir `asyncio` olay döngüsü çalıştırır; `GEMINI_LIVE`, `GEMINI_VISION`, `TURKISH_HYBRID`, `LOCAL_VLM` ve `TurkishFastRouter` hızlı yolunu yönetir.
-- **AI Sağlayıcıları (`skydive/providers/`):**
-  - `model_catalog.py`: Doğrulanmış yerli (TÜBİTAK BİLGEM `BİLGE-9B`, YTÜ COSMOS `Turkish-Gemma-9b-T1` / `Turkish-Llama-8b`, VNGRS `Kumru-2B`, `Trendyol-LLM-8B-T1` / `Asure-12B` / `Vision-Flash`, `WiroAI`, `Turkcell`), Türkçe ince-ayarlı ve yerel VLM (`Qwen3-VL`, `Qwen2.5-VL`, `UI-TARS`, `Gemma 3`), sunucu ön ayarları (Ollama, LM Studio, vLLM, llama.cpp, **SSB EVREN**) ile Türkçe Whisper/Piper/Edge ses listeleri.
-  - `turkish_hybrid.py` (`TurkishHybridProvider`): Yerli/Türkçe Planlayıcı LLM + Yerel VLM görsel konumlandırıcı hibrit yürütücü.
-  - `local_vlm.py` (`LocalVLMProvider`): Kimlik doğrulamalı `discover_local_models`, akışlı `pull_ollama_model`, aktif pencere başlığı, `/no_think` ve HTTP 400/422 metin-tabanlı otomatik geri dönüş.
-  - `action_parser.py`: `<think>` / `<düşünce>` temizleme, Türkçe JSON anahtar ve eylem takma adları, Qwen3-VL `computer_use`, UI-TARS DSL ve `<point>` ayrıştırma.
-  - `gemini_live.py` & `gemini_vision.py`: Google Gemini Live & Vision sağlayıcıları.
-- **Kontrol ve Güvenlik (`skydive/control/`):**
-  - `turkish_commands.py` (`TurkishFastRouter`, `tr_lower`): `İ`/`I` uyumlu sıfır gecikmeli Türkçe hızlı komut yönlendiricisi (karmaşık komutları yapay zekaya bırakır).
-  - `safety_monitor.py` & `input_controller.py`: Fiziksel fare devralma, global `Esc × 2`, `Ctrl+Shift+Space`, yumuşak imleç ve Türkçe Unicode metin girişi.
-- **Ses (`skydive/audio/`):**
-  - `audio_io.py`: Tam çift yönlü 16 kHz / 24 kHz PCM akışı.
-  - `local_voice.py`: Türkçe `initial_prompt` + `is_whisper_hallucination_tr` filtreli `OfflineVoiceEngine`, kesilebilir Windows MCI oynatmalı `Edge Neural Türkçe` (`edge-tts`), otomatik `download_piper_turkish_voice` ve SAPI5 (`pyttsx3`).
-- **Arayüz (`skydive/ui/`):**
-  - `hud_window.py`: Yüzen cam efektli bar (`🇹🇷 Yerli Hibrit` dahil 4 mod).
-  - `settings_dialog.py`: 5 sekmeli ayarlar penceresi (Qt `Signal` ile thread-safe tarama, indirme ve ses testi).
-  - `annotation_overlay.py`, `waveform_widget.py`, `theme.py`.
+- **Giriş Noktası:** `main.py` — Per-Monitor DPI V2 (`enable_windows_dpi_awareness()`), `--debug` yoksa konsol otomatik simge durumuna küçültme (`SW_MINIMIZE`), `SetCurrentProcessExplicitAppUserModelID("SkyfallAI.DesktopAgent")` ve `assets/skyfall.ico` uygulama ikonu.
+- **Yapılandırma:** `skyfall/config.py` (`SkyfallConfig`) — `~/.skyfall/config.json` ve `.env` üzerinden okur/yazar. `ui_language` (`tr` | `en`), `gemini-4-live`, `gemini-3.5-flash-lite`, `live_max_performance_mode`, `request_saver_mode`, `request_saver_rpm_limit`, `echo_protection_enabled` ve tüm yerli/yerel ayarları barındırır.
+- **Merkezi Orkestratör:** `skyfall/core/orchestrator.py` (`SkyfallOrchestrator`) — Ayrı `asyncio` olay döngüsü; `GEMINI_LIVE`, `GEMINI_LIVE_CHAT`, `GEMINI_VISION`, `TURKISH_HYBRID`, `LOCAL_VLM` ve `TurkishFastRouter` hızlı yolunu yönetir.
+- **AI Sağlayıcıları (`skyfall/providers/`):**
+  - `gemini_live.py` (`GeminiLiveProvider`): Hızlı native araç çağrısı, `observer_only` (`💬 Live Sohbet`), Maksimum Performans (`1600p/JPEG 84`, `MEDIA_RESOLUTION_HIGH`, `proactive_video=True`, `SessionResumption`), thread-safe `call_soon_threadsafe` kuyruğu ve konuşurken video kısma.
+  - `gemini_vision.py` & `rate_limiter.py`: `execute_action_batch` çoklu adım planlama, kayan pencereli RPM dengeleyici ve `429` kurtarma.
+  - `turkish_hybrid.py`, `local_vlm.py`, `model_catalog.py`, `action_parser.py`: Yerli/Türkçe hibrit planlayıcı + yerel VLM, `<think>` temizleme, Türkçe JSON anahtar normalizasyonu, Qwen3-VL `computer_use`, UI-TARS DSL.
+- **Kontrol & Win32 (`skyfall/platform/`, `skyfall/control/`):**
+  - `win32_utils.py`: `SendInput` donanım `ScanCode` klavye, `MOUSEEVENTF_MOVE | ABSOLUTE | VIRTUALDESK` fare hareketi, `win32_focus_window_below`, `WDA_EXCLUDEFROMCAPTURE`, `set_win32_click_through`, `get_active_window_title`.
+  - `input_controller.py`, `safety_monitor.py`, `turkish_commands.py`.
+- **Ses (`skyfall/audio/`):**
+  - `audio_io.py`: `O(1)` `deque` jitter ön-tampon (~140 ms), 3 ms fade-in/out ve adaptif yankı korumalı (`filter_mic_pcm`) tam çift yönlü akış.
+  - `local_voice.py`: Türkçe `initial_prompt`, halüsinasyon filtresi, Edge Neural TTS, Piper indirici ve SAPI5.
+- **Arayüz (`skyfall/ui/`):**
+  - `i18n.py`: Canlı **Türkçe / İngilizce** arayüz çeviri sözlüğü (`tr()`).
+  - `hud_window.py`, `settings_dialog.py`, `annotation_overlay.py`, `waveform_widget.py`, `theme.py`.
 
-## Yerel Geliştirme Komutları (Windows PowerShell)
+## Geliştirme Komutları (Windows PowerShell)
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 
-# GitHub'dan hızlı güncelleme:
 .\update_windows.bat
-
-# Uygulamayı çalıştırma / testler:
 .\.venv\Scripts\python.exe main.py --debug
 .\.venv\Scripts\python.exe -m pytest -v
 ```

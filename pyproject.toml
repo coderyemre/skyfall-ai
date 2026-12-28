@@ -3,9 +3,9 @@ requires = ["setuptools>=68.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "skydive-agent"
-version = "1.1.0"
-description = "Skydive — Real-time Voice & Vision Desktop Control Agent powered by Gemini Live, Turkish Domestic/Local LLMs & VLMs (Ollama / LM Studio / EVREN)"
+name = "skyfall-ai"
+version = "1.2.0"
+description = "Skyfall AI — Real-time Voice & Vision Desktop Control Agent powered by Gemini 4 Live, Vision, Turkish Hybrid & Local VLMs"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
@@ -36,7 +36,7 @@ dev = [
 ]
 
 [project.scripts]
-skydive = "main:main"
+skyfall = "main:main"
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

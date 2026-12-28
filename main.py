@@ -1,4 +1,4 @@
-"""Entrypoint for Skydive AI Desktop Control Agent."""
+"""Entrypoint for Skyfall AI Desktop Control Agent."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import sys
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Skydive AI v1.1.0 — Gemini Live, Yerli/Türkçe Hibrit & Yerel Model Masaüstü Kontrol Asistanı"
+        description="Skyfall AI v1.2.0 — Real-time Voice & Vision Desktop Control Agent"
     )
     parser.add_argument(
         "--provider",
@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     # 1. Must enable Windows 10/11 Per-Monitor V2 DPI Awareness BEFORE QApplication init!
-    from skydive.platform.win32_utils import enable_windows_dpi_awareness
+    from skyfall.platform.win32_utils import enable_windows_dpi_awareness
 
     enable_windows_dpi_awareness()
 
@@ -54,18 +54,18 @@ def main(argv: list[str] | None = None) -> int:
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication
 
-    from skydive.config import ProviderMode, SkydiveConfig
-    from skydive.core.orchestrator import SkydiveOrchestrator
-    from skydive.ui.hud_window import SkydiveHUD
-    from skydive.ui.theme import create_skydive_icon
+    from skyfall.config import ProviderMode, SkyfallConfig
+    from skyfall.core.orchestrator import SkyfallOrchestrator
+    from skyfall.ui.hud_window import SkyfallHUD
+    from skyfall.ui.theme import create_skyfall_icon
 
-    # Ensure Windows taskbar displays Skydive's custom logo instead of generic python.exe icon
+    # Ensure Windows taskbar displays Skyfall's custom logo instead of generic python.exe icon
     if sys.platform == "win32":
         try:
             import ctypes
 
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
-                "SkydiveAI.DesktopAgent"
+                "SkyfallAI.DesktopAgent"
             )
         except Exception:
             pass
@@ -74,16 +74,16 @@ def main(argv: list[str] | None = None) -> int:
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )
     app = QApplication(sys.argv)
-    app.setApplicationName("Skydive AI")
-    app.setWindowIcon(create_skydive_icon())
+    app.setApplicationName("Skyfall AI")
+    app.setWindowIcon(create_skyfall_icon())
     app.setQuitOnLastWindowClosed(False)
 
-    cfg = SkydiveConfig.load()
+    cfg = SkyfallConfig.load()
     if args.provider:
         cfg.provider = ProviderMode(args.provider)
 
-    orchestrator = SkydiveOrchestrator(config=cfg, dry_run=args.dry_run)
-    hud = SkydiveHUD(orchestrator)
+    orchestrator = SkyfallOrchestrator(config=cfg, dry_run=args.dry_run)
+    hud = SkyfallHUD(orchestrator)
     hud.show()
     orchestrator.start_services()
 

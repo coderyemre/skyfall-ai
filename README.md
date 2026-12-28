@@ -1,105 +1,115 @@
-# Skydive AI v1.1.0 — Masaüstü Kontrol Asistanı (Gemini Live, Yerli/Türkçe Hibrit & Yerel Modeller)
+<p align="center">
+  <img src="assets/skyfall.png" width="112" alt="Skyfall AI Logo" />
+</p>
 
-**Skydive AI**, bilgisayarınızı **canlı sesinizle veya yazarak** gerçek zamanlı kontrol etmenizi sağlayan; **Google Gemini Multimodal Live API**, **Yerli ve Türkçe Modeller (TÜBİTAK BİLGEM BİLGE-9B, YTÜ COSMOS, VNGRS Kumru-2B, Trendyol LLM, WiroAI, Turkcell, SSB EVREN)** ve **Yerel Görsel Yapay Zeka Modelleri (Ollama / LM Studio / vLLM — Qwen3-VL, Qwen2.5-VL, UI-TARS, Gemma 3)** ile çalışan Windows 10/11 masaüstü ajanıdır.
+<h1 align="center">Skyfall AI</h1>
 
----
+<p align="center">
+  <strong>Real-time Voice & Vision Desktop Control Agent for Windows 10/11</strong><br />
+  Powered by <b>Gemini 4 Live</b>, <b>Gemini 3.5 Flash-Lite Vision</b>, <b>Turkish Hybrid (LLM + VLM)</b>, and <b>Local Models (Ollama / LM Studio / vLLM / SSB EVREN)</b>
+</p>
 
-## v1.1.0 Yenilikleri — Yerli, Yerel ve Türkçe Model Ekosistemi
-
-- **🇹🇷 Yerli Hibrit Kip (`turkish_hybrid`):** Çoğu yerli ve Türkçe model metin/akıl yürütme odaklıdır. Hibrit kipte güçlü bir **Yerli/Türkçe Planlayıcı LLM** (ör. `BİLGE-9B`, `Turkish-Gemma-9b-T1`, `Kumru-2B`, `Trendyol-LLM-8B-T1` veya **SSB EVREN** API'si) görevi Türkçe planlar; ekranda tıklama gerektiğinde yerel görsel modele (`Qwen3-VL`, `Qwen2.5-VL`, `UI-TARS`) koordinat buldurarak masaüstünü hassasça yönetir.
-- **🏛 Doğrulanmış Yerli & Yerel Model Kataloğu + Tek Tıkla Ollama İndirme:** Ayarlar → **🇹🇷 Yerli & Türkçe** sekmesinden VRAM gereksinimlerini görüp modelleri tek tıkla planlayıcıya atayabilir, indirme komutunu kopyalayabilir veya **`⬇ Ollama ile İndir`** ile ilerleme çubuğu eşliğinde doğrudan bilgisayarınıza kurabilirsiniz.
-- **🇹🇷 SSB EVREN Milli AI API Desteği:** `https://evren-llmapi.ssyz.org.tr/v1` ön ayarı ve güvenli API anahtarı alanları ile e-Devlet/EVREN çıkarım anahtarınızı doğrudan bağlayabilirsiniz (`vLLM`, `LM Studio`, `Ollama`, `llama.cpp` ön ayarlarıyla birlikte).
-- **⚡ Sıfır Gecikmeli Türkçe Hızlı Komut Yönlendirici (<5ms):** *"yeni sekme aç"*, *"dosya gezginini aç"*, *"ayarları aç"*, *"kopyala"*, *"yapıştır"*, *"aşağı kaydır"*, *"ekranı kilitle"* gibi tekil komutlar modele gitmeden anında çalışır (`İ`/`I` Türkçe büyük-küçük harf uyumlu; çok adımlı cümleleri modele bırakır).
-- **🧠 `<think>` / `<düşünce>` & Türkçe JSON Ayrıştırıcı:** Düşünme bloklu modellerin (`Turkish-Gemma-9b-T1`, `Trendyol-LLM-8B-T1`, `Qwen3-VL`) çıktıları güvenle temizlenir; Türkçe JSON anahtarları/eylem adları ve `Qwen3-VL` `computer_use` araç çağrıları otomatik çözümlenir. Görüntüsüz bir model `Yerel Model` kipinde seçilirse HTTP 400/422 sonrası otomatik metin/klavye kipine geçer.
-- **🎙 Gelişmiş Türkçe Ses (STT & TTS):**
-  - **STT:** Türkçe optimize `ogulcanakca/faster-whisper-small-tr`, `altintasutku/whisper-large-v3-turkish-ct2-int8` ön ayarları, Türkçe komut ipucu (*initial prompt*) ve sessizlik halüsinasyon filtresi.
-  - **TTS:** Doğal **`Edge Neural Türkçe`** (`Emel`/`Ahmet` — kesilebilir Windows MCI oynatma ve çevrimdışı otomatik geri dönüş), tek tıkla **`Türkçe Piper ONNX`** indirici (`Cem High` / `DFKI Medium`) ve **Windows SAPI5 (`pyttsx3`)**.
-- **🔄 Tek Tıkla Windows Güncelleyici (`update_windows.bat`):** GitHub üzerinden yeni sürümleri otomatik çeker ve paketleri günceller.
+<p align="center">
+  🇬🇧 <b>English</b> &nbsp;|&nbsp; 🇹🇷 <a href="README.tr.md">Türkçe</a>
+</p>
 
 ---
 
-## Öne Çıkan Özellikler
+## Overview
 
-- **⚡ Gemini Multimodal Live API:** Mikrofonunuzu ve ekran değişimlerini canlı akış olarak izler; konuşurken aksiyon almaya başlayabilir ve araya girip (*barge-in*) yönlendirebilirsiniz.
-- **🎯 Windows Tıklama-Geçirgen (Click-Through) Çizim Katmanı:** `WS_EX_TRANSPARENT | WS_EX_LAYERED` ve Per-Monitor DPI V2 ile tıklamalarınızı engellemeden halkalar, oklar ve vurgu kutuları çizer.
-- **🛡 Güvenlik ve İnsan Devralma (Human-in-the-Loop):** Fiziksel farenizi oynattığınızda kontrol anında size geçer; **`Esc × 2`** her şeyi anında durdurur; kritik işlemlerde HUD üzerinde **`[✓ Onayla] / [✕ İptal Et]`** ister.
+**Skyfall AI** is an open-source, glassmorphic floating desktop assistant that sees your screen in real time, listens to your voice, talks back naturally, and controls your mouse & keyboard with human-in-the-loop safety.
 
----
-
-## Windows 10 / 11 Kurulum & Güncelleme
-
-### Yeni Kurulum
-1. GitHub'dan indirin veya klonlayın:
-   ```powershell
-   git clone https://github.com/coderyemre/skydive-ai.git
-   cd skydive-ai
-   ```
-2. **`install_windows.bat`** dosyasına çift tıklayın (sanal ortamı ve `PySide6`, `google-genai`, `edge-tts`, `faster-whisper` dahil tüm paketleri kurar).
-3. **`run_skydive.bat`** dosyasına çift tıklayarak başlatın (`run_skydive.bat --debug` ile ayrıntılı günlük, `--silent` ile konsolsuz açılış).
-
-### Mevcut Kurulumu Güncelleme (v1.0.0 → v1.1.0)
-- GitHub üzerinden klonladıysanız **`update_windows.bat`** dosyasına çift tıklamanız yeterlidir (`git pull --ff-only origin main` + bağımlılık güncellemesi yapar).
-- ZIP ile kullanıyorsanız GitHub **Releases** sayfasındaki `skydive-windows-v1.1.0.zip` arşivini klasörün üzerine çıkartıp `install_windows.bat` çalıştırabilirsiniz.
+Whether you want hands-free desktop automation, a **non-intrusive live screen companion**, **RPM-safe multi-step planning**, **game-compatible hardware input**, or **100% local offline models**, Skyfall AI brings all five modes together in a single lightweight bar.
 
 ---
 
-## Yerli / Yerel Modeller Rehberi
+## Key Features
 
-| Model / Platform | Tür | Min. VRAM | Önerilen Kullanım |
-| :--- | :--- | :--- | :--- |
-| **TÜBİTAK BİLGEM — BİLGE-9B Talimat** | Yerli LLM (GGUF) | ~6.0 GB | Yerli Hibrit Planlayıcı |
-| **YTÜ COSMOS — Turkish-Gemma-9b-T1** | Yerli Akıl Yürütme | ~5.8 GB | Yerli Hibrit Planlayıcı |
-| **VNGRS — Kumru-2B** | Yerli Hafif LLM | ~1.5 GB | Düşük donanım Türkçe asistan |
-| **Trendyol-LLM-8B-T1 / Asure-12B** | Yerli LLM | ~5.2–7.5 GB | Yerli Hibrit Planlayıcı |
-| **Trendyol-Vision-Flash** | Yerli VLM (vLLM/LM Studio) | ~6.0 GB | Görsel analiz |
-| **SSB EVREN (`evren-llmapi.ssyz.org.tr/v1`)** | Milli AI API (Türkiye) | Bulut (TR) | Planlayıcı / API |
-| **Qwen3-VL 8B / 4B & Qwen2.5-VL 7B** | Yerel VLM (Ollama) | ~3.2–6.0 GB | Ekran okuma & tıklama (VLM) |
-| **UI-TARS 7B** | Yerel GUI VLM | ~5.5 GB | Masaüstü öğe konumlandırma |
+- **⚡ Gemini 4 Live (Full-Duplex Voice + Live Screen Control)**
+  - Streams microphone audio (16 kHz PCM) and live screen changes over WebSockets with instant *barge-in* interruption.
+  - **🔥 Max Performance Mode:** High-resolution (`1600p` / JPEG 84) responsive streaming, `MEDIA_RESOLUTION_HIGH`, `ProactivityConfig(proactive_video=True)`, automatic `SessionResumption`, and audio-priority throttling while speaking.
+- **💬 Live Chat (Observer-Only Mode)**
+  - Uses Gemini 4 Live **without any mouse/keyboard tools** so it strictly watches your screen and talks, explains, reviews code, or guides you verbally — zero accidental clicks.
+- **👁 Gemini Vision (`gemini-3.5-flash-lite`) + 🚀 Request Saver Mode**
+  - Designed for strict API quotas (e.g., 15 RPM): plans end-to-end content/data in the very first call (`execute_action_batch`) and chains 2–8 predictable actions per request.
+  - Built-in sliding-window RPM rate limiter with automatic `429` cooldown recovery.
+- **🇹🇷 Domestic / Turkish Hybrid & Local VLMs**
+  - Supports **Ollama**, **LM Studio**, **vLLM**, **llama.cpp**, and **SSB EVREN**.
+  - Verified model catalog (`BİLGE-9B`, `Turkish-Gemma-9b-T1`, `Kumru-2B`, `Trendyol-LLM-8B-T1`, `Qwen3-VL`, `Qwen2.5-VL`, `UI-TARS`, `Gemma 3`), one-click Ollama model pulling, `<think>` stripping, and Turkish JSON key normalization.
+  - Zero-latency **Turkish Fast Command Router** for instant desktop shortcuts.
+- **🎮 Game-Ready Hardware Input (`SendInput` + `ScanCode`)**
+  - Uses Win32 `SendInput` with hardware keyboard **ScanCodes** (`MapVirtualKeyW`), realistic **85 ms press-and-hold** timings (plus optional `hold_seconds` for movement keys), and `MOUSEEVENTF_MOVE | ABSOLUTE | VIRTUALDESK` cursor sync so single-player games register input reliably.
+  - Automatically restores foreground focus from the HUD bar back to the game/app underneath before sending keyboard commands.
+- **🛡 Self-Click Immunity, Overlay & Safety**
+  - **Invisible to AI capture (`WDA_EXCLUDEFROMCAPTURE`):** You always see the Skyfall bar, while screenshots sent to the model show only the apps behind it.
+  - **Transient Click-Through:** During automated clicks, `WS_EX_TRANSPARENT` briefly turns on so clicks pass straight through the Skyfall bar to tabs/menus underneath.
+  - **Human Takeover:** Moving your physical mouse immediately pauses Skyfall; releasing it auto-resumes after 2.5 s.
+  - **Double `Esc` Kill-Switch (`Esc × 2`):** Instant global emergency stop.
+  - **Critical Action Guardrail:** Inline `[✓ Approve]` / `[✕ Cancel]` confirmation banner for delete/payment/destructive actions.
+- **🔊 Smooth Jitter-Buffered Audio & Echo Protection**
+  - O(1) `deque` audio buffer with ~140 ms jitter pre-buffer and subtle 3 ms fade-in/out to prevent clicks and dropouts.
+  - Adaptive **Echo Protection** prevents speaker-to-mic self-interruption when not wearing headphones.
+  - **Turkish & Offline Voice:** `Faster-Whisper` STT with hallucination filter, **Edge Neural TTS**, **Piper ONNX TTS** (auto-downloader), and Windows SAPI5 (`pyttsx3`).
+- **🌍 Bilingual Interface (`TR` / `EN`)**
+  - Switch the HUD, tray menu, dialogs, and AI response language live between **🇹🇷 Türkçe** and **🇬🇧 English** from **⚙ Settings**.
 
 ---
 
-## Kısayollar ve Kontroller
+## Quick Start (Windows 10 / 11)
 
-| Kısayol / Hareket | İşlev |
+1. Install **Python 3.10 – 3.13** (Python 3.12 recommended) with **"Add python.exe to PATH"** checked.
+2. Double-click **`install_windows.bat`** (creates `.venv`, installs dependencies, generates `.env`, and creates a logo-bearing **`Skyfall AI`** shortcut).
+3. Launch using **`Skyfall AI.lnk`** (starts with the console minimized) or **`run_skyfall.bat`**.
+   - Debug console mode: `run_skyfall.bat --debug`
+   - Dry-run (no real mouse/keyboard input): `.venv\Scripts\python.exe main.py --dry-run`
+
+### Manual Installation
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe main.py
+```
+
+---
+
+## Shortcuts
+
+| Shortcut / Action | Description |
 | :--- | :--- |
-| **`Ctrl + Shift + Space`** | Skydive yüzen kontrol barını her yerden göster / gizle |
-| **`Esc` + `Esc` (< 0.8 sn)** | **Acil Durdur (Kill-Switch)** — Tüm fare/klavye ve ses işlemlerini anında keser |
-| **Fiziksel Fare Hareketi** | Kontrolü anında size devreder; fareyi bıraktıktan 2.5 sn sonra devam eder |
-| **Çalışırken Yazmak / Konuşmak** | Devam eden görevi durdurmadan anlık olarak yönlendirir (*Steer*) |
+| **`Ctrl + Shift + Space`** | Show / hide the floating Skyfall bar anywhere |
+| **`Esc` + `Esc` (< 0.8 s)** | **Emergency Stop** — immediately halts all input & audio |
+| **Move Physical Mouse** | Instant **Human Takeover**; auto-resumes 2.5 s after stopping |
+| **Type / Speak While Acting** | Live mid-task steering without restarting the task |
 
 ---
 
-## Proje Mimarisi
+## Project Structure
 
 ```text
-skydive/
-├── main.py                         # Windows Per-Monitor V2 DPI başlatıcı ve giriş noktası
-├── install_windows.bat             # Tek tıkla Windows kurulum betiği (ASCII/CRLF)
-├── update_windows.bat              # Tek tıkla GitHub güncelleyici (ASCII/CRLF)
-├── run_skydive.bat                 # Başlatıcı (--debug / --silent)
-└── skydive/
-    ├── config.py                   # ~/.skydive/config.json ve .env yapılandırma yöneticisi
-    ├── models/actions.py           # 0-1000 / piksel koordinat çözücü, aksiyon ve risk modelleri
-    ├── platform/win32_utils.py     # Win32 DPI V2, click-through overlay ve aktif pencere başlığı
-    ├── vision/screen_capture.py    # Thread-safe mss ekran yakalama ve frame-diff
-    ├── control/
-    │   ├── input_controller.py     # Yumuşak imleç ve Türkçe Unicode klavye/pano girişi
-    │   ├── safety_monitor.py       # Fare devralma algılayıcı ve global çift Esc kancası
-    │   └── turkish_commands.py     # Sıfır gecikmeli Türkçe hızlı komut yönlendiricisi
-    ├── audio/
-    │   ├── audio_io.py             # Tam çift yönlü 16kHz / 24kHz PCM akışı
-    │   └── local_voice.py          # Faster-Whisper TR + halüsinasyon filtresi, Edge/Piper/SAPI5 TTS
-    ├── providers/
-    │   ├── model_catalog.py        # Doğrulanmış Yerli, Türkçe, VLM ve Türkçe ses kataloğu
-    │   ├── gemini_live.py          # Gemini Multimodal Live API çift yönlü akış
-    │   ├── gemini_vision.py        # Hızlı Gemini Vision bilgisayar kullanım döngüsü
-    │   ├── local_vlm.py            # Yerel VLM + Ollama akışlı indirme + metin fallback
-    │   ├── turkish_hybrid.py       # Yerli/Türkçe Planlayıcı LLM + Yerel VLM konumlandırıcı
-    │   └── action_parser.py        # <think> temizleyici, Türkçe JSON, Qwen3-VL computer_use & DSL
-    ├── core/orchestrator.py        # Asenkron olay döngüsü ve PySide6 sinyal orkestratörü
-    └── ui/
-        ├── hud_window.py           # Yüzen cam efektli Skydive HUD barı ve sistem tepsisi
-        ├── annotation_overlay.py   # Tıklama-geçirgen şeffaf çizim/vurgu katmanı
-        ├── waveform_widget.py      # Canlı ses genliği ve ajan durumu dalga animasyonu
-        └── settings_dialog.py      # 5 sekmeli ayarlar, model kataloğu ve indiriciler
+skyfall-ai/
+├── main.py                         # DPI V2, console auto-minimize, AppUserModelID, launcher
+├── install_windows.bat             # One-click Windows installer + shortcut generator
+├── run_skyfall.bat                 # Launcher script
+├── update_windows.bat              # GitHub fast updater
+├── assets/                         # Multi-resolution Skyfall logo (skyfall.ico / skyfall.png)
+├── skyfall/
+│   ├── config.py                   # Persistent config (~/.skyfall/config.json & .env)
+│   ├── core/orchestrator.py        # Asyncio ↔ PySide6 signal orchestrator
+│   ├── platform/win32_utils.py     # Win32 SendInput ScanCode, capture exclusion, click-through
+│   ├── control/                    # InputController, SafetyMonitor, TurkishFastRouter
+│   ├── audio/                      # Jitter-buffered echo-gated RealtimeAudioIO & OfflineVoiceEngine
+│   ├── providers/                  # Gemini Live/Chat, Vision, Request Saver, Turkish Hybrid, Local VLM
+│   ├── vision/screen_capture.py    # Thread-safe mss capture with perceptual frame diffing
+│   └── ui/                         # HUD, i18n (TR/EN), SettingsDialog, AnnotationOverlay, Theme
+└── tests/                          # Unit & integration test suites
 ```
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).
+
+> **Note:** Use responsibly. Skyfall AI is intended for personal productivity, accessibility, and single-player / offline workflows. Do not use it to bypass anti-cheat systems or CAPTCHAs.

@@ -1,9 +1,9 @@
 @echo off
 cd /d "%~dp0"
-title Skydive AI - Windows Kurulum Araci
+title Skyfall AI - Windows Kurulum Araci
 
 echo ============================================================
-echo   SKYDIVE AI v1.1.0 - Masaustu Kontrol Asistani Kurulumu
+echo   SKYFALL AI v1.2.0 - Masaustu Kontrol Asistani Kurulumu
 echo ============================================================
 echo Calisma dizini: %CD%
 echo.
@@ -39,7 +39,7 @@ echo [2/4] pip paket yoneticisi guncelleniyor...
 if errorlevel 1 goto :err_pip
 
 echo.
-echo [3/4] Temel Skydive paketleri yukleniyor - 1-2 dk surebilir...
+echo [3/4] Temel Skyfall paketleri yukleniyor - 1-2 dk surebilir...
 ".venv\Scripts\python.exe" -m pip install PySide6 mss Pillow numpy google-genai httpx pydantic python-dotenv pyautogui pynput pyperclip sounddevice pyttsx3 edge-tts
 if errorlevel 1 goto :err_deps
 
@@ -54,14 +54,14 @@ echo.
 echo [BILGI] .env dosyasi olusturuldu. API anahtarinizi uygulama icindeki Ayarlar menusunden girebilirsiniz.
 
 :finish_ok
-if exist "assets\skydive.ico" (
-    powershell -NoProfile -Command "$s = (New-Object -ComObject WScript.Shell).CreateShortcut('%CD%\Skydive AI.lnk'); $s.TargetPath = '%CD%\run_skydive.bat'; $s.WorkingDirectory = '%CD%'; $s.IconLocation = '%CD%\assets\skydive.ico,0'; $s.WindowStyle = 7; $s.Description = 'Skydive AI - Masaustu Kontrol Asistani'; $s.Save()" >nul 2>&1
-    if not errorlevel 1 echo [BILGI] Logolu kisayol olusturuldu: Skydive AI.lnk
+if exist "assets\skyfall.ico" (
+    powershell -NoProfile -Command "$s = (New-Object -ComObject WScript.Shell).CreateShortcut('%CD%\Skyfall AI.lnk'); $s.TargetPath = '%CD%\run_skyfall.bat'; $s.WorkingDirectory = '%CD%'; $s.IconLocation = '%CD%\assets\skyfall.ico,0'; $s.WindowStyle = 7; $s.Description = 'Skyfall AI - Masaustu Kontrol Asistani'; $s.Save()" >nul 2>&1
+    if not errorlevel 1 echo [BILGI] Logolu kisayol olusturuldu: Skyfall AI.lnk
 )
 echo.
 echo ============================================================
 echo   KURULUM BASARIYLA TAMAMLANDI!
-echo   Uygulamayi baslatmak icin "Skydive AI" kisayolunu veya run_skydive.bat dosyasini acin.
+echo   Uygulamayi baslatmak icin "Skyfall AI" kisayolunu veya run_skyfall.bat dosyasini acin.
 echo ============================================================
 pause
 exit /b 0
