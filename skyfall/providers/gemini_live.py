@@ -18,6 +18,7 @@ from skyfall.providers.base import (
     get_gemini_desktop_tools,
 )
 from skyfall.providers.rate_limiter import compute_inter_action_delay
+from skyfall.i18n import tr
 from skyfall.vision.screen_capture import CapturedFrame, ScreenCapturer
 
 
@@ -245,16 +246,15 @@ class GeminiLiveProvider:
                         reconnect_attempts = 0
 
                         if self.on_status:
+                            L = self.config.ui_language
                             if self.observer_only:
-                                status_msg = (
-                                    "💬 Live Sohbet (Müdahalesiz — Full HD • Proaktif)"
-                                    if max_perf
-                                    else "💬 Live Sohbet (Müdahalesiz — İzle & Konuş)"
+                                status_msg = tr(
+                                    "live_chat_max_perf" if max_perf else "live_chat_active", L
                                 )
                             elif max_perf:
-                                status_msg = "🔥 Gemini 4 Live Maksimum Performans (Full HD • 3+ FPS • Proaktif)"
+                                status_msg = tr("live_max_perf_active", L)
                             else:
-                                status_msg = "Gemini Live Aktif — Konuşun veya yazın"
+                                status_msg = tr("live_active", L)
                             self.on_status(status_msg)
 
                         if pending_initial:
@@ -483,18 +483,15 @@ class GeminiLiveProvider:
                     if max_perf and self.on_status is not None:
                         ist = getattr(server_content, "interaction_status", None)
                         if ist is not None:
+                            L = self.config.ui_language
                             ist_str = str(getattr(ist, "value", ist)).upper()
                             if "IN_PROGRESS" in ist_str:
                                 self.on_status(
-                                    "💬 Live Sohbet Yanıtlıyor (Full HD • Proaktif)"
-                                    if self.observer_only
-                                    else "⚡ Gemini 4 Live Aktif & İşlem Yapıyor [Maks. Performans]"
+                                    tr("live_chat_busy" if self.observer_only else "live_max_perf_busy", L)
                                 )
                             elif "IDLE" in ist_str:
                                 self.on_status(
-                                    "💬 Live Sohbet (Müdahalesiz — Full HD • Proaktif)"
-                                    if self.observer_only
-                                    else "🔥 Gemini 4 Live Hazır (Full HD • 3+ FPS • Proaktif)"
+                                    tr("live_chat_max_perf" if self.observer_only else "live_max_perf_ready", L)
                                 )
 
                     in_tr = getattr(server_content, "input_transcription", None)

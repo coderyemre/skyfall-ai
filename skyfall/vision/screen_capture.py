@@ -74,7 +74,7 @@ class ScreenCapturer:
                         "top": int(m["top"]),
                         "width": int(m["width"]),
                         "height": int(m["height"]),
-                        "label": f"Ekran {idx} ({m['width']}x{m['height']})",
+                        "label": f"Display {idx} ({m['width']}x{m['height']})",
                     }
                 )
             return monitors
@@ -86,7 +86,7 @@ class ScreenCapturer:
                     "top": 0,
                     "width": 1920,
                     "height": 1080,
-                    "label": "Ekran 1 (1920x1080)",
+                    "label": "Display 1 (1920x1080)",
                 }
             ]
 

@@ -96,11 +96,22 @@ def test_pyside6_hud_overlay_and_confirmation_flow() -> None:
 
 
 def test_bilingual_ui_language_switching() -> None:
+    from PySide6.QtWidgets import QCheckBox, QComboBox, QLabel, QPushButton
     from skyfall.ui.i18n import tr
+
+    # Fresh install defaults to English
+    fresh_cfg = SkyfallConfig()
+    assert fresh_cfg.ui_language == "en"
+    assert fresh_cfg.language == "en"
 
     assert tr("mic_idle", "tr") == "🎙 Ses"
     assert tr("mic_idle", "en") == "🎙 Voice"
     assert tr("mode_gemini_live_chat", "en") == "💬 Live Chat"
+
+    # Localized DesktopAction summary
+    click_act = DesktopAction(action=ActionType.CLICK, x=500, y=500)
+    assert click_act.summary("en").startswith("Left Click")
+    assert click_act.summary("tr").startswith("Sol Tık")
 
     app = QApplication.instance() or QApplication(sys.argv)
     cfg = SkyfallConfig(ui_language="en", provider=ProviderMode.GEMINI_LIVE_CHAT)
@@ -109,12 +120,48 @@ def test_bilingual_ui_language_switching() -> None:
     assert hud.mic_btn.text() == "🎙 Voice"
     assert "Double Esc" in hud.input_box.placeholderText()
 
+    # Open SettingsDialog in English and assert ZERO leftover Turkish UI labels across all 5 tabs
+    dlg = SettingsDialog(cfg, orch.capturer, hud)
+    assert dlg.windowTitle().startswith("Skyfall Settings")
+
+    forbidden_tr = (
+        "Ayarlar", "Göster", "İptal", "Kaydet", "Planlayıcı", "Koordinat",
+        "Seslendirme", "Kontrol Edilecek", "Fare Hareket", "Çalıştırma Cihazı",
+        "Hızlı Sunucu", "Özel Talimatlar", "Maksimum Otonom", "Canlı Ekran",
+        "Dakika Başına", "Yerli & Türkçe", "Türkçe Ses", "Kontrol & Güvenlik",
+        "Otomatik Algıla", "Silme / ödeme", "Fareyi bıraktıktan",
+    )
+    visible_texts: list[str] = [dlg.tabs.tabText(i) for i in range(dlg.tabs.count())]
+    for cls in (QLabel, QPushButton, QCheckBox):
+        for w in dlg.findChildren(cls):
+            txt = w.text().strip()
+            if txt and w is not dlg.ui_lang_lbl:
+                visible_texts.append(txt)
+    for combo in dlg.findChildren(QComboBox):
+        if combo is dlg.ui_lang_combo or combo is dlg.tr_catalog_combo:
+            continue
+        for i in range(combo.count()):
+            visible_texts.append(combo.itemText(i))
+
+    # Skip catalog description text (Turkish model names/descriptions intentionally stay readable)
+    info_txt = dlg.tr_catalog_info_lbl.text()
+    for text in visible_texts:
+        if text == info_txt or text in ("🇹🇷 Türkçe", "🇹🇷 SSB EVREN", "🇹🇷 EVREN"):
+            continue
+        for bad in forbidden_tr:
+            assert bad not in text, f"Leftover Turkish UI string {bad!r} found in {text!r}"
+
+    # Live switch back to Turkish and confirm translation updates
     hud.apply_language("tr")
     assert hud.mic_btn.text() == "🎙 Ses"
     assert "Çift Esc" in hud.input_box.placeholderText()
 
-    dlg = SettingsDialog(cfg, orch.capturer, hud)
-    assert dlg.windowTitle().startswith("Skyfall Settings")
+    idx_tr = dlg.ui_lang_combo.findData("tr")
+    dlg.ui_lang_combo.setCurrentIndex(idx_tr)
+    app.processEvents()
+    assert dlg.windowTitle().startswith("Skyfall Ayarları")
+    assert dlg.save_btn.text() == "Kaydet ve Uygula"
+
     dlg.close()
     hud.close()
     orch.shutdown()

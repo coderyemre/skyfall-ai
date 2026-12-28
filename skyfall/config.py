@@ -54,12 +54,12 @@ DEFAULT_CONFIG_PATH = DEFAULT_CONFIG_DIR / "config.json"
 class SkyfallConfig(BaseModel):
     """Complete runtime configuration for Skyfall."""
 
-    # Active AI Backend & UI Language ("tr" | "en")
+    # Active AI Backend & UI Language ("en" | "tr")
     ui_language: str = Field(
         default_factory=lambda: (
-            os.getenv("SKYFALL_UI_LANGUAGE", "tr").strip().lower()
-            if os.getenv("SKYFALL_UI_LANGUAGE", "tr").strip().lower() in ("tr", "en")
-            else "tr"
+            os.getenv("SKYFALL_UI_LANGUAGE", "en").strip().lower()
+            if os.getenv("SKYFALL_UI_LANGUAGE", "en").strip().lower() in ("tr", "en")
+            else "en"
         )
     )
     provider: ProviderMode = Field(
@@ -163,7 +163,7 @@ class SkyfallConfig(BaseModel):
         "Dosya Gezgini, Ayarlar, Başlat, Not Defteri, Hesap Makinesi, Chrome."
     )
     language: str = Field(
-        default_factory=lambda: os.getenv("SKYFALL_LANGUAGE", "tr")
+        default_factory=lambda: os.getenv("SKYFALL_LANGUAGE", "en")
     )
     vad_energy_threshold: float = 0.018
     vad_silence_duration_sec: float = 0.85
@@ -193,10 +193,9 @@ class SkyfallConfig(BaseModel):
     auto_resume_delay_sec: float = 2.5
     confirm_destructive_actions: bool = True
     custom_instructions: str = (
-        "Kullanıcıyla Türkçe iletişim kur. İşlemleri hızlı, kararlı ve adım adım gerçekleştir. "
-        "Önemli bir hedefe tıklamadan önce gerekirse ekran üzerinde işaretleme yap. "
-        "Dosya silme, ödeme onaylama, şifre gönderme veya sistemi kapatma gibi geri alınamaz "
-        "işlemlerde mutlaka requires_confirmation=true kullan."
+        "Act quickly, decisively, and step by step. Annotate the screen when helpful before "
+        "clicking an important target. Always set requires_confirmation=true for irreversible "
+        "actions such as deleting files, confirming payments, submitting passwords, or shutting down."
     )
 
     @classmethod

@@ -20,6 +20,7 @@ from skyfall.providers.rate_limiter import (
     SHARED_GEMINI_RATE_LIMITER,
     compute_inter_action_delay,
 )
+from skyfall.i18n import tr
 from skyfall.vision.screen_capture import CapturedFrame, ScreenCapturer
 
 
@@ -108,7 +109,7 @@ class GeminiVisionProvider:
                     stop_check=lambda: self._stop_requested,
                     on_wait=(
                         lambda w: self.on_status(
-                            f"⏳ Request Tasarrufu ({rpm_limit} RPM koruma): {w:.1f} sn dengeleniyor..."
+                            tr("vision_rpm_wait", self.config.ui_language, rpm=rpm_limit, sec=w)
                         )
                         if self.on_status
                         else None
@@ -160,9 +161,10 @@ class GeminiVisionProvider:
                 )
 
             if self.on_status:
-                mode_tag = " [Tasarruf Modu]" if saver else ""
+                L = self.config.ui_language
+                mode_tag = tr("vision_saver_tag", L) if saver else ""
                 self.on_status(
-                    f"Gemini Vision düşünüyor ({self.config.gemini_vision_model}){mode_tag}..."
+                    tr("vision_thinking", L, model=self.config.gemini_vision_model, tag=mode_tag)
                 )
 
             # Keep history lean: keep recent text/tool turns and attach fresh screenshot on current turn
@@ -186,10 +188,7 @@ class GeminiVisionProvider:
                     if _is_rate_limit_error(exc) and attempt < max_attempts:
                         cooldown = 6.0 * attempt
                         SHARED_GEMINI_RATE_LIMITER.penalize_429(rpm_limit, cooldown_sec=cooldown)
-                        wait_msg = (
-                            f"⏳ API istek sınırı (429 RPM) doldu — {cooldown:.0f} sn bekleyip "
-                            "kaldığı yerden otomatik devam ediliyor..."
-                        )
+                        wait_msg = tr("vision_429_retry", self.config.ui_language, sec=cooldown)
                         if self.on_status:
                             self.on_status(wait_msg)
                         self.on_transcript("system", wait_msg)

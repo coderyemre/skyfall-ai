@@ -26,6 +26,7 @@ from skyfall.providers.gemini_live import GeminiLiveProvider
 from skyfall.providers.gemini_vision import GeminiVisionProvider
 from skyfall.providers.local_vlm import LocalVLMProvider
 from skyfall.providers.turkish_hybrid import TurkishHybridProvider
+from skyfall.i18n import tr
 from skyfall.vision.screen_capture import ScreenCapturer
 
 
@@ -167,16 +168,23 @@ class SkyfallOrchestrator(QObject):
             self.emergency_stop()
         self.config.provider = mode
         self.config.save()
+        L = self.config.ui_language
         labels = {
-            ProviderMode.GEMINI_LIVE: "Gemini Live (Ses + Ekran Kontrolü)",
-            ProviderMode.GEMINI_LIVE_CHAT: "Live Sohbet (İzle & Konuş — Müdahalesiz)",
-            ProviderMode.GEMINI_VISION: "Gemini Vision",
-            ProviderMode.TURKISH_HYBRID: (
-                f"Yerli Hibrit ({self.config.turkish_planner_model} + {self.config.local_model})"
+            ProviderMode.GEMINI_LIVE: tr("mode_label_live", L),
+            ProviderMode.GEMINI_LIVE_CHAT: tr("mode_label_chat", L),
+            ProviderMode.GEMINI_VISION: tr("mode_label_vision", L),
+            ProviderMode.TURKISH_HYBRID: tr(
+                "mode_label_hybrid",
+                L,
+                planner=self.config.turkish_planner_model,
+                vlm=self.config.local_model,
             ),
-            ProviderMode.LOCAL_VLM: f"Yerel Model ({self.config.local_model})",
+            ProviderMode.LOCAL_VLM: tr("mode_label_local", L, model=self.config.local_model),
         }
-        self.transcript_added.emit("system", f"Mod değiştirildi: {labels.get(mode, mode.value)}")
+        self.transcript_added.emit(
+            "system",
+            tr("mode_changed", L, label=labels.get(mode, mode.value)),
+        )
 
     def _is_task_running(self) -> bool:
         return self._active_task is not None and not self._active_task.done()
@@ -191,13 +199,11 @@ class SkyfallOrchestrator(QObject):
             self.start_voice()
 
     def start_voice(self) -> None:
+        L = self.config.ui_language
         if self.config.provider in (ProviderMode.GEMINI_LIVE, ProviderMode.GEMINI_LIVE_CHAT):
             is_observer = self.config.provider == ProviderMode.GEMINI_LIVE_CHAT
             if not self.config.gemini_api_key.strip():
-                self.error_occurred.emit(
-                    "Gemini Live için API anahtarı gerekli! Sağdaki ⚙ Ayarlar butonundan anahtarınızı girin "
-                    "veya 'Yerel Model' moduna geçin."
-                )
+                self.error_occurred.emit(tr("err_live_api_key", L))
                 return
             if not self.audio_io.start_microphone():
                 return
@@ -205,7 +211,7 @@ class SkyfallOrchestrator(QObject):
             self.mic_state_changed.emit(True)
             self._set_status(
                 AgentStatus.CONNECTING,
-                "Live Sohbet bağlanıyor..." if is_observer else "Gemini Live bağlanıyor...",
+                tr("status_chat_connecting" if is_observer else "status_live_connecting", L),
             )
             self._active_task = asyncio.run_coroutine_threadsafe(
                 self._run_gemini_live_session(observer_only=is_observer), self._loop
@@ -218,7 +224,7 @@ class SkyfallOrchestrator(QObject):
             self.mic_state_changed.emit(True)
             self._set_status(
                 AgentStatus.LISTENING,
-                f"Çevrimdışı Ses Dinleniyor (Faster-Whisper {self.config.whisper_model_size})...",
+                tr("status_offline_listening", L, model=self.config.whisper_model_size),
             )
 
     def stop_voice(self) -> None:
@@ -229,7 +235,7 @@ class SkyfallOrchestrator(QObject):
             self._live_provider.request_stop()
         self.audio_io.stop_speaker()
         if not self._is_task_running():
-            self._set_status(AgentStatus.IDLE, "Hazır")
+            self._set_status(AgentStatus.IDLE, tr("status_ready", self.config.ui_language))
 
     def _on_mic_chunk(self, pcm_bytes: bytes, level: float) -> None:
         self.audio_level_changed.emit(level)
@@ -274,13 +280,12 @@ class SkyfallOrchestrator(QObject):
         self._manual_paused = False
 
         if self.config.provider == ProviderMode.GEMINI_LIVE_CHAT:
+            L = self.config.ui_language
             if not self.config.gemini_api_key.strip():
-                self.error_occurred.emit(
-                    "Live Sohbet için API anahtarı gerekli! Sağdaki ⚙ Ayarlar butonundan anahtarınızı girin."
-                )
+                self.error_occurred.emit(tr("err_chat_api_key", L))
                 return
             self.audio_io.start_speaker()
-            self._set_status(AgentStatus.CONNECTING, "Live Sohbet bağlanıyor...")
+            self._set_status(AgentStatus.CONNECTING, tr("status_chat_connecting", L))
             self._active_task = asyncio.run_coroutine_threadsafe(
                 self._run_gemini_live_session(observer_only=True, initial_prompt=clean),
                 self._loop,
@@ -319,7 +324,7 @@ class SkyfallOrchestrator(QObject):
         elif self._is_task_running() or (self._live_provider and self._live_provider.is_running):
             self._manual_paused = True
             self.input_controller.cancel_current()
-            self._set_status(AgentStatus.PAUSED, "Duraklatıldı")
+            self._set_status(AgentStatus.PAUSED, tr("status_paused_detail", self.config.ui_language))
 
     def resume_execution(self) -> None:
         self._manual_paused = False
@@ -328,7 +333,7 @@ class SkyfallOrchestrator(QObject):
         if self._takeover_resume_event is not None:
             self._loop.call_soon_threadsafe(self._takeover_resume_event.set)
         next_status = AgentStatus.LISTENING if self.audio_io.mic_active else AgentStatus.ACTING
-        self._set_status(next_status, "Devam ediliyor...")
+        self._set_status(next_status, tr("status_resuming", self.config.ui_language))
 
     def resolve_confirmation(self, approved: bool) -> None:
         if self._confirm_future is not None and not self._confirm_future.done():
@@ -364,13 +369,13 @@ class SkyfallOrchestrator(QObject):
 
         self.annotations_cleared.emit()
         self._manual_paused = False
-        self._set_status(AgentStatus.IDLE, "Durduruldu (Hazır)")
+        self._set_status(AgentStatus.IDLE, tr("status_stopped", self.config.ui_language))
 
     def _handle_human_takeover(self) -> None:
         self.input_controller.cancel_current()
         self._set_status(
             AgentStatus.HUMAN_TAKEOVER,
-            "Kontrol Sizde — Fareyi bıraktığınızda devam edecek",
+            tr("status_takeover_detail", self.config.ui_language),
         )
 
     def _handle_human_resume(self) -> None:
@@ -378,7 +383,7 @@ class SkyfallOrchestrator(QObject):
             self.input_controller.reset_cancel()
             if self._takeover_resume_event is not None:
                 self._loop.call_soon_threadsafe(self._takeover_resume_event.set)
-            self._set_status(AgentStatus.ACTING, "Kontrol devralındı, devam ediliyor...")
+            self._set_status(AgentStatus.ACTING, tr("status_takeover_resumed", self.config.ui_language))
 
     # ------------------------------------------------------------------
     # Provider Execution Coroutines
@@ -403,21 +408,20 @@ class SkyfallOrchestrator(QObject):
             on_turn_complete=self.audio_io.release_prebuffer,
             observer_only=observer_only,
         )
+        L = self.config.ui_language
         if observer_only:
-            initial_live_detail = (
-                "💬 Live Sohbet (Müdahalesiz — Full HD • Proaktif)..."
-                if self.config.live_max_performance_mode
-                else "💬 Live Sohbet (Müdahalesiz — İzle & Konuş)..."
+            initial_live_detail = tr(
+                "live_chat_max_perf" if self.config.live_max_performance_mode else "live_chat_active", L
             )
         elif self.config.live_max_performance_mode:
-            initial_live_detail = "🔥 Gemini 4 Live Maksimum Performans (Full HD • 3+ FPS • Proaktif)..."
+            initial_live_detail = tr("live_max_perf_active", L)
         else:
-            initial_live_detail = "Gemini Live Aktif — Konuşun veya yazın"
+            initial_live_detail = tr("live_active", L)
         self._set_status(AgentStatus.LISTENING, initial_live_detail)
         try:
             await self._live_provider.run_session(initial_prompt=initial_prompt)
         except Exception as exc:
-            err_msg = f"Gemini Live oturumu beklenmedik hata verdi: {exc}"
+            err_msg = tr("err_live_unexpected", L, err=exc)
             self._set_status(AgentStatus.ERROR, err_msg)
             self.error_occurred.emit(err_msg)
         finally:
@@ -428,7 +432,7 @@ class SkyfallOrchestrator(QObject):
                 self.mic_state_changed.emit(False)
             self.audio_io.stop_speaker()
             if self._status != AgentStatus.ERROR:
-                self._set_status(AgentStatus.IDLE, "Hazır")
+                self._set_status(AgentStatus.IDLE, tr("status_ready", L))
 
     async def _run_gemini_vision_task(self, instruction: str) -> None:
         self._takeover_resume_event = asyncio.Event()
@@ -447,15 +451,16 @@ class SkyfallOrchestrator(QObject):
             on_error=lambda err: self.error_occurred.emit(err),
             on_status=lambda detail: self._set_status(AgentStatus.THINKING, detail),
         )
-        saver_tag = " [Tasarruf Modu]" if self.config.request_saver_mode else ""
+        L = self.config.ui_language
+        saver_tag = tr("vision_saver_tag", L) if self.config.request_saver_mode else ""
         self._set_status(
             AgentStatus.THINKING,
-            f"Gemini Vision düşünüyor ({self.config.gemini_vision_model}){saver_tag}...",
+            tr("vision_thinking", L, model=self.config.gemini_vision_model, tag=saver_tag),
         )
         try:
             await self._vision_provider.run_task(instruction)
         except Exception as exc:
-            err_msg = f"Gemini Vision görevi beklenmedik hata verdi: {exc}"
+            err_msg = tr("err_vision_unexpected", L, err=exc)
             self._set_status(AgentStatus.ERROR, err_msg)
             self.error_occurred.emit(err_msg)
         finally:
@@ -463,9 +468,9 @@ class SkyfallOrchestrator(QObject):
             self.safety_monitor.set_agent_executing(False)
             if self._status != AgentStatus.ERROR:
                 if self.audio_io.mic_active:
-                    self._set_status(AgentStatus.LISTENING, "Çevrimdışı Ses Dinleniyor...")
+                    self._set_status(AgentStatus.LISTENING, tr("status_offline_listening_short", L))
                 else:
-                    self._set_status(AgentStatus.IDLE, "Hazır")
+                    self._set_status(AgentStatus.IDLE, tr("status_ready", L))
 
     async def _run_local_vlm_task(self, instruction: str) -> None:
         self._takeover_resume_event = asyncio.Event()
@@ -483,15 +488,16 @@ class SkyfallOrchestrator(QObject):
             on_transcript=_on_tr,
             on_error=lambda err: self.error_occurred.emit(err),
         )
-        saver_tag = " [Tasarruf Modu]" if self.config.request_saver_mode else ""
+        L = self.config.ui_language
+        saver_tag = tr("vision_saver_tag", L) if self.config.request_saver_mode else ""
         self._set_status(
             AgentStatus.THINKING,
-            f"Yerel Model çalışıyor ({self.config.local_model}){saver_tag}...",
+            tr("local_thinking", L, model=self.config.local_model, tag=saver_tag),
         )
         try:
             await self._local_provider.run_task(instruction)
         except Exception as exc:
-            err_msg = f"Yerel Model görevi beklenmedik hata verdi: {exc}"
+            err_msg = tr("err_local_unexpected", L, err=exc)
             self._set_status(AgentStatus.ERROR, err_msg)
             self.error_occurred.emit(err_msg)
         finally:
@@ -499,9 +505,9 @@ class SkyfallOrchestrator(QObject):
             self.safety_monitor.set_agent_executing(False)
             if self._status != AgentStatus.ERROR:
                 if self.audio_io.mic_active:
-                    self._set_status(AgentStatus.LISTENING, "Çevrimdışı Ses Dinleniyor...")
+                    self._set_status(AgentStatus.LISTENING, tr("status_offline_listening_short", L))
                 else:
-                    self._set_status(AgentStatus.IDLE, "Hazır")
+                    self._set_status(AgentStatus.IDLE, tr("status_ready", L))
 
     async def _run_turkish_hybrid_task(self, instruction: str) -> None:
         self._takeover_resume_event = asyncio.Event()
@@ -519,14 +525,15 @@ class SkyfallOrchestrator(QObject):
             on_transcript=_on_tr,
             on_error=lambda err: self.error_occurred.emit(err),
         )
+        L = self.config.ui_language
         self._set_status(
             AgentStatus.THINKING,
-            f"Yerli Hibrit çalışıyor ({self.config.turkish_planner_model})...",
+            tr("hybrid_thinking", L, model=self.config.turkish_planner_model),
         )
         try:
             await self._hybrid_provider.run_task(instruction)
         except Exception as exc:
-            err_msg = f"Yerli Hibrit görevi beklenmedik hata verdi: {exc}"
+            err_msg = tr("err_hybrid_unexpected", L, err=exc)
             self._set_status(AgentStatus.ERROR, err_msg)
             self.error_occurred.emit(err_msg)
         finally:
@@ -534,25 +541,29 @@ class SkyfallOrchestrator(QObject):
             self.safety_monitor.set_agent_executing(False)
             if self._status != AgentStatus.ERROR:
                 if self.audio_io.mic_active:
-                    self._set_status(AgentStatus.LISTENING, "Çevrimdışı Ses Dinleniyor...")
+                    self._set_status(AgentStatus.LISTENING, tr("status_offline_listening_short", L))
                 else:
-                    self._set_status(AgentStatus.IDLE, "Hazır")
+                    self._set_status(AgentStatus.IDLE, tr("status_ready", L))
 
     async def _run_fast_turkish_actions(self, actions: list[DesktopAction]) -> None:
         self._takeover_resume_event = asyncio.Event()
         self._takeover_resume_event.set()
+        L = self.config.ui_language
         try:
             for action in actions:
-                self.transcript_added.emit("system", f"⚡ [Türkçe Hızlı Komut] {action.summary_tr()}")
+                self.transcript_added.emit(
+                    "system",
+                    f"{tr('fast_cmd_prefix', L)} {action.summary(L)}",
+                )
                 res = await self._execute_action_pipeline(action)
                 if res.get("status") == "cancelled":
                     break
         finally:
             self.safety_monitor.set_agent_executing(False)
             if self.audio_io.mic_active:
-                self._set_status(AgentStatus.LISTENING, "Çevrimdışı Ses Dinleniyor...")
+                self._set_status(AgentStatus.LISTENING, tr("status_offline_listening_short", L))
             else:
-                self._set_status(AgentStatus.IDLE, "Hazır")
+                self._set_status(AgentStatus.IDLE, tr("status_ready", L))
 
     async def _execute_action_pipeline(self, action: DesktopAction) -> dict[str, Any]:
         """Unified execution pipeline: Takeover Pause -> Confirmation Guard -> Screen Overlay -> OS Input."""
@@ -563,19 +574,21 @@ class SkyfallOrchestrator(QObject):
             self._takeover_resume_event.clear()
             await self._takeover_resume_event.wait()
 
+        L = self.config.ui_language
         # 2. Destructive / Risky Action Confirmation Gate
         if self.config.confirm_destructive_actions and contains_risky_intent(action):
             self._confirm_future = self._loop.create_future()
+            act_sum = action.summary(L)
             self._set_status(
                 AgentStatus.WAITING_CONFIRMATION,
-                f"Onay Bekleniyor: {action.summary_tr()}",
+                tr("status_confirm_detail", L, summary=act_sum),
             )
             self.confirmation_requested.emit(action)
             approved = await self._confirm_future
             self._confirm_future = None
             if not approved:
-                self.action_logged.emit(f"⛔ İptal edildi: {action.summary_tr()}")
-                return {"status": "cancelled", "reason": "Kullanıcı işlemi onaylamadı."}
+                self.action_logged.emit(tr("action_cancelled", L, summary=act_sum))
+                return {"status": "cancelled", "reason": tr("action_cancelled_reason", L)}
 
         bounds: MonitorBounds = self.capturer.last_bounds
 
@@ -586,50 +599,50 @@ class SkyfallOrchestrator(QObject):
         # 4. Handle terminal / meta actions
         if action.action == ActionType.CLEAR_ANNOTATIONS:
             self.annotations_cleared.emit()
-            self.action_logged.emit(action.summary_tr())
+            self.action_logged.emit(action.summary(L))
             return {"status": "ok"}
 
         if action.action == ActionType.ANNOTATE:
-            self.action_logged.emit(action.summary_tr())
+            self.action_logged.emit(action.summary(L))
             return {"status": "ok"}
 
         if action.action == ActionType.ASK_USER:
-            msg = action.text or "Devam etmek için yanıtınız bekleniyor."
+            msg = action.text or tr("ask_user_default", L)
             self.transcript_added.emit("assistant", f"❓ {msg}")
             if self.audio_io.mic_active and self.config.provider not in (
                 ProviderMode.GEMINI_LIVE,
                 ProviderMode.GEMINI_LIVE_CHAT,
             ):
                 self.local_tts.speak(msg)
-            self.action_logged.emit(action.summary_tr())
+            self.action_logged.emit(action.summary(L))
             return {"status": "waiting_for_user", "question": msg}
 
         if action.action == ActionType.DONE:
-            summary = action.text or "Görev tamamlandı."
+            summary = action.text or tr("done_default", L)
             self.action_logged.emit(f"✅ {summary}")
             return {"status": "completed", "summary": summary}
 
         # 5. Execute physical mouse/keyboard action
-        self._set_status(AgentStatus.ACTING, action.summary_tr())
+        self._set_status(AgentStatus.ACTING, action.summary(L))
         self.safety_monitor.set_agent_executing(True)
         self.input_controller.reset_cancel()
         try:
             summary = await asyncio.to_thread(
                 self.input_controller.execute, action, bounds
             )
-            self.action_logged.emit(f"⚡ {summary}")
+            self.action_logged.emit(f"⚡ {action.summary(L)}")
             return {"status": "ok", "executed": summary}
         except ActionInterruptedError as interrupted:
             # If interrupted by human mouse takeover, wait cleanly until human releases mouse
             if self.safety_monitor.in_takeover:
-                self.action_logged.emit("🤚 Kullanıcı fareyi devraldı — bekleniyor...")
+                self.action_logged.emit(tr("action_takeover_wait", L))
                 if self._takeover_resume_event is None:
                     self._takeover_resume_event = asyncio.Event()
                 self._takeover_resume_event.clear()
                 await self._takeover_resume_event.wait()
                 return {
                     "status": "interrupted_by_user_mouse",
-                    "note": "Kullanıcı fareyi hareket ettirdi; yeni ekran görüntüsüne göre devam et.",
+                    "note": tr("action_takeover_note", L),
                 }
             return {"status": "cancelled", "reason": str(interrupted)}
         finally:
@@ -637,15 +650,14 @@ class SkyfallOrchestrator(QObject):
                 self.safety_monitor.set_agent_executing(False)
             if self._live_provider and self._live_provider.is_running:
                 if self._live_provider.observer_only:
-                    live_lbl = (
-                        "💬 Live Sohbet (Müdahalesiz — Full HD • Proaktif)"
-                        if self.config.live_max_performance_mode
-                        else "💬 Live Sohbet (Müdahalesiz — İzle & Konuş)"
+                    live_lbl = tr(
+                        "live_chat_max_perf" if self.config.live_max_performance_mode else "live_chat_active",
+                        L,
                     )
                 elif self.config.live_max_performance_mode:
-                    live_lbl = "🔥 Gemini 4 Live Maksimum Performans (Full HD • 3+ FPS • Proaktif)"
+                    live_lbl = tr("live_max_perf_active", L)
                 else:
-                    live_lbl = "Gemini Live Aktif"
+                    live_lbl = tr("live_active_short", L)
                 self._set_status(AgentStatus.LISTENING, live_lbl)
 
     def _emit_overlay_for_action(self, action: DesktopAction, bounds: MonitorBounds) -> None:

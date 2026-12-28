@@ -138,43 +138,66 @@ class DesktopAction(BaseModel):
             max(24, int(round((h / 1000.0) * bounds.height))),
         )
 
-    def summary_tr(self) -> str:
-        """Human-friendly Turkish description for the HUD activity stream."""
+    def summary(self, lang: str = "en") -> str:
+        """Human-friendly localized description for the HUD activity stream."""
+        is_tr = (lang or "en").strip().lower().startswith("tr")
         desc = self.label or self.thought or ""
         suffix = f" — {desc}" if desc else ""
         if self.action == ActionType.CLICK:
-            return f"Sol Tık ({self.x}, {self.y}){suffix}"
+            lbl = "Sol Tık" if is_tr else "Left Click"
+            return f"{lbl} ({self.x}, {self.y}){suffix}"
         if self.action == ActionType.DOUBLE_CLICK:
-            return f"Çift Tık ({self.x}, {self.y}){suffix}"
+            lbl = "Çift Tık" if is_tr else "Double Click"
+            return f"{lbl} ({self.x}, {self.y}){suffix}"
         if self.action == ActionType.RIGHT_CLICK:
-            return f"Sağ Tık ({self.x}, {self.y}){suffix}"
+            lbl = "Sağ Tık" if is_tr else "Right Click"
+            return f"{lbl} ({self.x}, {self.y}){suffix}"
         if self.action == ActionType.MOVE:
-            return f"İmleç Taşı ({self.x}, {self.y}){suffix}"
+            lbl = "İmleç Taşı" if is_tr else "Move Cursor"
+            return f"{lbl} ({self.x}, {self.y}){suffix}"
         if self.action == ActionType.DRAG:
-            return f"Sürükle ({self.x}, {self.y}) → ({self.end_x}, {self.end_y}){suffix}"
+            lbl = "Sürükle" if is_tr else "Drag"
+            return f"{lbl} ({self.x}, {self.y}) → ({self.end_x}, {self.end_y}){suffix}"
         if self.action == ActionType.TYPE_TEXT:
             preview = (self.text or "")[:36]
-            return f"Yaz: \"{preview}\"{suffix}"
+            lbl = "Yaz" if is_tr else "Type"
+            return f'{lbl}: "{preview}"{suffix}'
         if self.action == ActionType.HOTKEY:
             combo = "+".join(self.keys or [])
-            return f"Kısayol: {combo}{suffix}"
+            lbl = "Kısayol" if is_tr else "Hotkey"
+            return f"{lbl}: {combo}{suffix}"
         if self.action == ActionType.PRESS_KEY:
             key = (self.keys[0] if self.keys else self.text) or ""
-            return f"Tuş: {key}{suffix}"
+            lbl = "Tuş" if is_tr else "Key"
+            return f"{lbl}: {key}{suffix}"
         if self.action == ActionType.SCROLL:
-            direction = "Yukarı" if self.scroll_dy > 0 else "Aşağı"
-            return f"Kaydır ({direction} {abs(self.scroll_dy)}){suffix}"
+            if is_tr:
+                direction = "Yukarı" if self.scroll_dy > 0 else "Aşağı"
+                return f"Kaydır ({direction} {abs(self.scroll_dy)}){suffix}"
+            direction = "Up" if self.scroll_dy > 0 else "Down"
+            return f"Scroll ({direction} {abs(self.scroll_dy)}){suffix}"
         if self.action == ActionType.ANNOTATE:
-            return f"Ekran İşareti: {self.label or 'Vurgu'}"
+            lbl = "Ekran İşareti" if is_tr else "Annotation"
+            default_lbl = "Vurgu" if is_tr else "Highlight"
+            return f"{lbl}: {self.label or default_lbl}"
         if self.action == ActionType.CLEAR_ANNOTATIONS:
-            return "Ekran işaretleri temizlendi"
+            return "Ekran işaretleri temizlendi" if is_tr else "Screen annotations cleared"
         if self.action == ActionType.WAIT:
-            return f"Bekle ({self.duration_sec:.1f} sn){suffix}"
+            if is_tr:
+                return f"Bekle ({self.duration_sec:.1f} sn){suffix}"
+            return f"Wait ({self.duration_sec:.1f} s){suffix}"
         if self.action == ActionType.ASK_USER:
-            return f"Kullanıcıya Sor: {self.text or desc}"
+            lbl = "Kullanıcıya Sor" if is_tr else "Ask User"
+            return f"{lbl}: {self.text or desc}"
         if self.action == ActionType.DONE:
-            return f"Tamamlandı: {self.text or desc or 'Görev bitti'}"
+            lbl = "Tamamlandı" if is_tr else "Done"
+            default_txt = "Görev bitti" if is_tr else "Task finished"
+            return f"{lbl}: {self.text or desc or default_txt}"
         return f"{self.action.value}{suffix}"
+
+    def summary_tr(self) -> str:
+        """Backward-compatible Turkish description for the HUD activity stream."""
+        return self.summary("tr")
 
 
 class ScreenAnnotation(BaseModel):

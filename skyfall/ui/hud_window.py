@@ -408,7 +408,7 @@ class SkyfallHUD(QWidget):
         self.last_action_lbl.setText(summary[:85])
 
     def _on_confirmation_requested(self, action: DesktopAction) -> None:
-        self.confirm_lbl.setText(f"{tr('confirm_prefix', self._lang)} {action.summary_tr()}")
+        self.confirm_lbl.setText(f"{tr('confirm_prefix', self._lang)} {action.summary(self._lang)}")
         self.confirm_banner.setVisible(True)
         self._refresh_window_height()
         if not self.isVisible():
