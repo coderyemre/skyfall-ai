@@ -15,6 +15,9 @@
 
 ---
 
+> [!WARNING]
+> **Work in Progress / Early Beta:** Skyfall AI is **not yet finished** and is under active development. Features may be **incomplete**, and you may encounter **bugs, rough edges, or unexpected behavior** (especially across different Windows setups, displays, audio devices, games, and model providers). Use with caution and keep an eye on the agent's actions. Bug reports, feedback, and pull requests are welcome!
+
 ## Overview
 
 **Skyfall AI** is an open-source, glassmorphic floating desktop assistant that sees your screen in real time, listens to your voice, talks back naturally, and controls your mouse & keyboard with human-in-the-loop safety.

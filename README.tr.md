@@ -15,6 +15,9 @@
 
 ---
 
+> [!WARNING]
+> **Geliştirme Aşamasında / Erken Beta:** Skyfall AI **henüz tam olarak bitmemiştir** ve aktif olarak geliştirilmektedir. Bazı özellikler **eksik** olabilir; farklı Windows yapılandırmaları, ekranlar, ses aygıtları, oyunlar ve model sağlayıcılarında **hatalar veya beklenmeyen davranışlar** görülebilir. Kullanırken dikkatli olun ve asistanın hareketlerini takip edin. Hata bildirimleri, geri bildirimler ve katkılar (PR) memnuniyetle karşılanır!
+
 ## Genel Bakış
 
 **Skyfall AI**, bilgisayar ekranınızı gerçek zamanlı gören, sesinizi dinleyen, sizinle doğal şekilde konuşan ve güvenlik denetimli olarak fare ve klavyenizi kontrol eden açık kaynaklı bir masaüstü asistanıdır.
